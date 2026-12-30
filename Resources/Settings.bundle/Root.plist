@@ -60,6 +60,32 @@
 			<key>Type</key>
 			<string>PSMultiValueSpecifier</string>
 			<key>Title</key>
+			<string>SETTINGS_DOUBLE_TAP_INTERVAL</string>
+			<key>Key</key>
+			<string>double-tap-interval</string>
+			<key>DefaultValue</key>
+			<integer>10</integer>
+			<key>Titles</key>
+			<array>
+				<string>5 s</string>
+				<string>10 s</string>
+				<string>15 s</string>
+				<string>30 s</string>
+				<string>60 s</string>
+			</array>
+			<key>Values</key>
+			<array>
+				<integer>5</integer>
+				<integer>10</integer>
+				<integer>15</integer>
+				<integer>30</integer>
+				<integer>60</integer>
+			</array>
+		</dict>
+		<dict>
+			<key>Type</key>
+			<string>PSMultiValueSpecifier</string>
+			<key>Title</key>
 			<string>SETTINGS_PLAYBACK_SPEED_DEFAULT</string>
 			<key>Key</key>
 			<string>playback-speed</string>

@@ -78,6 +78,9 @@ typedef NS_ENUM(NSInteger, VLCPanType) {
     UISwipeGestureRecognizer *_swipeRecognizerRight;
     UITapGestureRecognizer *_tapRecognizer;
     UITapGestureRecognizer *_tapOnVideoRecognizer;
+    UITapGestureRecognizer *_doubleTapRecognizer;
+    UILongPressGestureRecognizer *_holdRecognizer;
+    UILabel *_speedBadge;
 
     UIView *_trackSelectorContainer;
     UITableView *_trackSelectorTableView;
@@ -120,6 +123,8 @@ typedef NS_ENUM(NSInteger, VLCPanType) {
     if (_pinchRecognizer)
         [self.view removeGestureRecognizer:_pinchRecognizer];
     [self.view removeGestureRecognizer:_tapOnVideoRecognizer];
+    [self.view removeGestureRecognizer:_doubleTapRecognizer];
+    [self.view removeGestureRecognizer:_holdRecognizer];
 
     _tapRecognizer = nil;
     _swipeRecognizerLeft = nil;
@@ -235,6 +240,29 @@ typedef NS_ENUM(NSInteger, VLCPanType) {
     _tapOnVideoRecognizer = [[UITapGestureRecognizer alloc] initWithTarget:self action:@selector(toggleControlsVisible)];
     _tapOnVideoRecognizer.delegate = self;
     [self.view addGestureRecognizer:_tapOnVideoRecognizer];
+
+    _doubleTapRecognizer = [[UITapGestureRecognizer alloc] initWithTarget:self action:@selector(doubleTapVideo:)];
+    _doubleTapRecognizer.numberOfTapsRequired = 2;
+    _doubleTapRecognizer.delegate = self;
+    [self.view addGestureRecognizer:_doubleTapRecognizer];
+    [_tapOnVideoRecognizer requireGestureRecognizerToFail:_doubleTapRecognizer];
+
+    _holdRecognizer = [[UILongPressGestureRecognizer alloc] initWithTarget:self action:@selector(holdVideo:)];
+    _holdRecognizer.minimumPressDuration = 0.4;
+    _holdRecognizer.delegate = self;
+    [self.view addGestureRecognizer:_holdRecognizer];
+
+    _speedBadge = [[UILabel alloc] initWithFrame:CGRectMake(0, 0, 88, 30)];
+    _speedBadge.center = CGPointMake(CGRectGetMidX(self.view.bounds), CGRectGetHeight(self.view.bounds) * 0.25);
+    _speedBadge.autoresizingMask = UIViewAutoresizingFlexibleLeftMargin | UIViewAutoresizingFlexibleRightMargin |
+        UIViewAutoresizingFlexibleTopMargin | UIViewAutoresizingFlexibleBottomMargin;
+    _speedBadge.backgroundColor = [UIColor colorWithWhite:0 alpha:0.6];
+    _speedBadge.textColor = [UIColor whiteColor];
+    _speedBadge.text = @"2x >>";
+    _speedBadge.textAlignment = NSTextAlignmentCenter;
+    _speedBadge.font = [UIFont boldSystemFontOfSize:15];
+    _speedBadge.hidden = YES;
+    [self.view addSubview:_speedBadge];
 
     NSUserDefaults *defaults = [NSUserDefaults standardUserDefaults];
     _displayRemainingTime = [[defaults objectForKey:kVLCShowRemainingTime] boolValue];
@@ -501,6 +529,7 @@ typedef NS_ENUM(NSInteger, VLCPanType) {
         vpc.videoOutputView = nil;
     }
 
+    [self endVideoHold];
     _viewAppeared = NO;
     if (_idleTimer) {
         [_idleTimer invalidate];
@@ -545,6 +574,9 @@ typedef NS_ENUM(NSInteger, VLCPanType) {
 
 - (BOOL)gestureRecognizer:(UIGestureRecognizer *)gestureRecognizer shouldReceiveTouch:(UITouch *)touch
 {
+    if (gestureRecognizer == _doubleTapRecognizer || gestureRecognizer == _holdRecognizer)
+        return _swipeGesturesEnabled && !_interfaceIsLocked && !self.playbackController.audioOnlyPlaybackSession &&
+            (touch.view == self.view || touch.view == self.movieView || [touch.view isDescendantOfView:self.movieView]);
     if (touch.view != self.view)
         return NO;
 
@@ -553,7 +585,41 @@ typedef NS_ENUM(NSInteger, VLCPanType) {
 
 - (BOOL)gestureRecognizer:(UIGestureRecognizer *)gestureRecognizer shouldRecognizeSimultaneouslyWithGestureRecognizer:(UIGestureRecognizer *)otherGestureRecognizer
 {
-    return YES;
+    return gestureRecognizer != _doubleTapRecognizer && otherGestureRecognizer != _doubleTapRecognizer &&
+        gestureRecognizer != _holdRecognizer && otherGestureRecognizer != _holdRecognizer;
+}
+
+- (void)doubleTapVideo:(UITapGestureRecognizer *)recognizer
+{
+    VLCMediaPlayer *player = self.playbackController.mediaPlayer;
+    NSInteger duration = self.playbackController.mediaDuration;
+    if (!player.isSeekable || duration <= 0)
+        return;
+    NSInteger seconds = [[NSUserDefaults standardUserDefaults] integerForKey:kVLCSettingDoubleTapInterval];
+    if (seconds <= 0 || seconds > 60)
+        seconds = 10;
+    BOOL forward = [recognizer locationInView:self.view].x >= CGRectGetMidX(self.view.bounds);
+    double target = player.position + (forward ? 1. : -1.) * seconds * 1000. / duration;
+    player.position = MAX(0., MIN(1., target));
+    [self.statusLabel showStatusMessage:[NSString stringWithFormat:forward ? @">> +%ld s" : @"<< -%ld s", (long)seconds]];
+    [self _resetIdleTimer];
+}
+
+- (void)holdVideo:(UILongPressGestureRecognizer *)recognizer
+{
+    if (recognizer.state == UIGestureRecognizerStateBegan) {
+        [self.playbackController beginTemporaryFastForward];
+        [self.view bringSubviewToFront:_speedBadge];
+        _speedBadge.hidden = !self.playbackController.temporarilyFastForwarding;
+    } else if (recognizer.state != UIGestureRecognizerStateChanged) {
+        [self endVideoHold];
+    }
+}
+
+- (void)endVideoHold
+{
+    [self.playbackController endTemporaryFastForward];
+    _speedBadge.hidden = YES;
 }
 
 - (void)setControlsHidden:(BOOL)hidden animated:(BOOL)animated
@@ -841,6 +907,8 @@ typedef NS_ENUM(NSInteger, VLCPanType) {
 - (void)playbackPositionUpdated:(VLCPlaybackController *)controller
 {
     VLCMediaPlayer *mediaPlayer = controller.mediaPlayer;
+    if (!controller.temporarilyFastForwarding)
+        _speedBadge.hidden = YES;
     if (!_isScrubbing) {
         self.timeNavigationTitleView.positionSlider.value = [mediaPlayer position];
     }
@@ -888,6 +956,8 @@ currentMediaHasTrackToChooseFrom:(BOOL)currentMediaHasTrackToChooseFrom
         currentMediaHasChapters:(BOOL)currentMediaHasChapters
           forPlaybackController:(VLCPlaybackController *)controller
 {
+    if (!controller.temporarilyFastForwarding)
+        _speedBadge.hidden = YES;
     if (currentState == VLCMediaPlayerStateBuffering)
         _mediaDuration = controller.mediaDuration;
 
@@ -1090,6 +1160,7 @@ currentMediaHasTrackToChooseFrom:(BOOL)currentMediaHasTrackToChooseFrom
 
 - (void)toggleUILock
 {
+    [self endVideoHold];
     _interfaceIsLocked = !_interfaceIsLocked;
 
     _multiSelectionView.displayLock = _interfaceIsLocked;
@@ -1466,7 +1537,7 @@ currentMediaHasTrackToChooseFrom:(BOOL)currentMediaHasTrackToChooseFrom
 {
     LOCKCHECK;
 
-    if (!_swipeGesturesEnabled)
+    if (!_swipeGesturesEnabled || !self.playbackController.mediaPlayer.isSeekable)
         return;
 
     NSString * hudString = @" ";
@@ -1477,6 +1548,8 @@ currentMediaHasTrackToChooseFrom:(BOOL)currentMediaHasTrackToChooseFrom
         double timeRemainingDouble = (-mediaPlayer.remainingTime.intValue*0.001);
         int timeRemaining = timeRemainingDouble;
 
+        if (timeRemaining <= 5)
+            return;
         if (FORWARD_SWIPE_DURATION < timeRemaining) {
             [mediaPlayer jumpForward:FORWARD_SWIPE_DURATION];
             hudString = [NSString stringWithFormat:@"⇒ %is", FORWARD_SWIPE_DURATION];

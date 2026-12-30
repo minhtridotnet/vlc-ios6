@@ -73,6 +73,7 @@ NSString *const VLCPasscodeValidated = @"VLCPasscodeValidated";
                                   kVLCSettingDeinterlace : kVLCSettingDeinterlaceDefaultValue,
                                   kVLCSettingNetworkCaching : kVLCSettingNetworkCachingDefaultValue,
                                   kVLCSettingPlaybackGestures : @(YES),
+                                  kVLCSettingDoubleTapInterval : @10,
                                   kVLCSettingVideoFullscreenPlayback : @(YES),
                                   kVLCSettingFTPTextEncoding : kVLCSettingFTPTextEncodingDefaultValue,
                                   kVLCSettingWiFiSharingIPv6 : kVLCSettingWiFiSharingIPv6DefaultValue,
