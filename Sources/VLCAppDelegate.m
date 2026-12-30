@@ -182,7 +182,7 @@ NSString *const VLCPasscodeValidated = @"VLCPasscodeValidated";
     }
 
     VLCNotificationRelay *notificationRelay = [VLCNotificationRelay sharedRelay];
-    [notificationRelay addRelayLocalName:NSManagedObjectContextDidSaveNotification toRemoteName:@"org.videolan.ios-app.dbupdate"];
+    [notificationRelay addRelayLocalName:NSManagedObjectContextDidSaveNotification toRemoteName:@"com.minhtridotnet.vlc-ios6.dbupdate"];
     [notificationRelay addRelayLocalName:VLCPlaybackControllerPlaybackMetadataDidChange toRemoteName:kVLCDarwinNotificationNowPlayingInfoUpdate];
 
     return YES;
@@ -192,9 +192,9 @@ NSString *const VLCPasscodeValidated = @"VLCPasscodeValidated";
 
 - (BOOL)application:(UIApplication *)application willContinueUserActivityWithType:(NSString *)userActivityType
 {
-    if ([userActivityType isEqualToString:@"org.videolan.vlc-ios.librarymode"] ||
-        [userActivityType isEqualToString:@"org.videolan.vlc-ios.playing"] ||
-        [userActivityType isEqualToString:@"org.videolan.vlc-ios.libraryselection"])
+    if ([userActivityType isEqualToString:@"com.minhtridotnet.vlc-ios6.librarymode"] ||
+        [userActivityType isEqualToString:@"com.minhtridotnet.vlc-ios6.playing"] ||
+        [userActivityType isEqualToString:@"com.minhtridotnet.vlc-ios6.libraryselection"])
         return YES;
 
     return NO;
@@ -206,8 +206,8 @@ continueUserActivity:(NSUserActivity *)userActivity
 {
     NSString *userActivityType = userActivity.activityType;
 
-    if([userActivityType isEqualToString:@"org.videolan.vlc-ios.librarymode"] ||
-       [userActivityType isEqualToString:@"org.videolan.vlc-ios.libraryselection"]) {
+    if([userActivityType isEqualToString:@"com.minhtridotnet.vlc-ios6.librarymode"] ||
+       [userActivityType isEqualToString:@"com.minhtridotnet.vlc-ios6.libraryselection"]) {
         NSDictionary *dict = userActivity.userInfo;
         VLCLibraryMode libraryMode = (VLCLibraryMode)[(NSNumber *)dict[@"state"] integerValue];
 
@@ -250,9 +250,9 @@ continueUserActivity:(NSUserActivity *)userActivity
                 APLog(@"saving the file failed (%li): %@", (long)theError.code, theError.localizedDescription);
 
             [self updateMediaList];
-        } else if ([url.scheme isEqualToString:@"vlc-x-callback"] || [url.host isEqualToString:@"x-callback-url"]) {
+        } else if ([url.scheme isEqualToString:@"vlc6-x-callback"] && [url.host isEqualToString:@"x-callback-url"]) {
             // URL confirmes to the x-callback-url specification
-            // vlc-x-callback://x-callback-url/action?param=value&x-success=callback
+            // vlc6-x-callback://x-callback-url/action?param=value&x-success=callback
             APLog(@"x-callback-url with host '%@' path '%@' parameters '%@'", url.host, url.path, url.query);
             NSString *action = [url.path stringByReplacingOccurrencesOfString:@"/" withString:@""];
             NSURL *movieURL;
@@ -260,10 +260,11 @@ continueUserActivity:(NSUserActivity *)userActivity
             NSURL *errorCallback;
             NSString *fileName;
             for (NSString *entry in [url.query componentsSeparatedByString:@"&"]) {
-                NSArray *keyvalue = [entry componentsSeparatedByString:@"="];
-                if (keyvalue.count < 2) continue;
-                NSString *key = keyvalue[0];
-                NSString *value = [keyvalue[1] stringByReplacingPercentEscapesUsingEncoding:NSUTF8StringEncoding];
+                NSRange separator = [entry rangeOfString:@"="];
+                if (separator.location == NSNotFound)
+                    continue;
+                NSString *key = [entry substringToIndex:separator.location];
+                NSString *value = [[entry substringFromIndex:NSMaxRange(separator)] stringByReplacingPercentEscapesUsingEncoding:NSUTF8StringEncoding];
 
                 if ([key isEqualToString:@"url"])
                     movieURL = [NSURL URLWithString:value];
@@ -282,24 +283,25 @@ continueUserActivity:(NSUserActivity *)userActivity
                 [self downloadMovieFromURL:movieURL fileNameOfMedia:fileName];
             }
         } else {
-            NSString *receivedUrl = [url absoluteString];
-            if ([receivedUrl length] > 6) {
-                NSString *verifyVlcUrl = [receivedUrl substringToIndex:6];
-                if ([verifyVlcUrl isEqualToString:@"vlc://"]) {
-                    NSString *parsedString = [receivedUrl substringFromIndex:6];
-                    NSUInteger location = [parsedString rangeOfString:@"//"].location;
-
-                    /* Safari & al mangle vlc://http:// so fix this */
-                    if (location != NSNotFound && [parsedString characterAtIndex:location - 1] != 0x3a) { // :
-                            parsedString = [NSString stringWithFormat:@"%@://%@", [parsedString substringToIndex:location], [parsedString substringFromIndex:location+2]];
-                    } else {
-                        parsedString = [receivedUrl substringFromIndex:6];
-                        if (![parsedString hasPrefix:@"http://"] && ![parsedString hasPrefix:@"https://"] && ![parsedString hasPrefix:@"ftp://"]) {
-                            parsedString = [@"http://" stringByAppendingString:[receivedUrl substringFromIndex:6]];
-                        }
-                    }
-                    url = [NSURL URLWithString:parsedString];
+            if ([url.scheme.lowercaseString isEqualToString:@"vlc6"]) {
+                NSString *absolute = url.absoluteString;
+                NSString *prefix = [url.scheme stringByAppendingString:@"://"];
+                if (absolute.length <= prefix.length || ![absolute hasPrefix:prefix])
+                    return NO;
+                NSString *target = [absolute substringFromIndex:prefix.length];
+                NSRange delimiter = [target rangeOfString:@"//"];
+                if (delimiter.location == 0)
+                    return NO;
+                if (delimiter.location != NSNotFound && [target characterAtIndex:delimiter.location - 1] != ':' &&
+                    [[target substringToIndex:delimiter.location] rangeOfString:@"/"].location == NSNotFound) {
+                    // Safari can strip the colon from a nested URL.
+                    target = [target stringByReplacingCharactersInRange:delimiter withString:@"://"];
                 }
+                if ([target rangeOfString:@"://"].location == NSNotFound)
+                    target = [@"http://" stringByAppendingString:target];
+                url = [NSURL URLWithString:target];
+                if (!url.host.length)
+                    return NO;
             }
             [self.menuViewController selectRowAtIndexPath:[NSIndexPath indexPathForRow:0 inSection:0] animated:NO scrollPosition:UITableViewScrollPositionNone];
 

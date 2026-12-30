@@ -11,7 +11,7 @@
  *****************************************************************************/
 
 #define kVLCGoogleDriveClientID @"775640710334.apps.googleusercontent.com"
-#define kKeychainItemName @"vlc-ios"
+#define kKeychainItemName @"com.minhtridotnet.vlc-ios6"
 #warning Google Drive app secret missing, login will fail
 #define kVLCGoogleDriveClientSecret @""
 //#define kVLCGoogleDriveAppKey @"a60fc6qj9zdg7bw"

@@ -51,7 +51,7 @@
     [self setPlaying:YES];
 
     [self requestNowPlayingInfo];
-    [[VLCNotificationRelay sharedRelay] addRelayRemoteName:@"org.videolan.ios-app.nowPlayingInfoUpdate" toLocalName:@"nowPlayingInfoUpdate"];
+    [[VLCNotificationRelay sharedRelay] addRelayRemoteName:@"com.minhtridotnet.vlc-ios6.nowPlayingInfoUpdate" toLocalName:@"nowPlayingInfoUpdate"];
 }
 
 - (void)willActivate {

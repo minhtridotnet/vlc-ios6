@@ -1763,8 +1763,8 @@ static NSString *kUsingTableViewToShowData = @"UsingTableViewToShowData";
 - (void)restoreUserActivityState:(NSUserActivity *)activity
 {
     NSString *userActivityType = activity.activityType;
-    if([userActivityType isEqualToString:@"org.videolan.vlc-ios.librarymode"] ||
-       [userActivityType isEqualToString:@"org.videolan.vlc-ios.libraryselection"]) {
+    if([userActivityType isEqualToString:@"com.minhtridotnet.vlc-ios6.librarymode"] ||
+       [userActivityType isEqualToString:@"com.minhtridotnet.vlc-ios6.libraryselection"]) {
 
         NSDictionary *dict = activity.userInfo;
         NSString *folderPath = dict[@"folder"];

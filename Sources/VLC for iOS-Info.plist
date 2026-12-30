@@ -5,7 +5,7 @@
 	<key>CFBundleDevelopmentRegion</key>
 	<string>en</string>
 	<key>CFBundleDisplayName</key>
-	<string>VLC</string>
+	<string>VLC 6</string>
 	<key>CFBundleDocumentTypes</key>
 	<array>
 		<dict>
@@ -108,7 +108,7 @@
 	<key>CFBundleIcons~ipad</key>
 	<dict/>
 	<key>CFBundleIdentifier</key>
-	<string>org.videolan.vlc-ios</string>
+	<string>com.minhtridotnet.vlc-ios6</string>
 	<key>CFBundleInfoDictionaryVersion</key>
 	<string>6.0</string>
 	<key>CFBundleName</key>
@@ -116,7 +116,7 @@
 	<key>CFBundlePackageType</key>
 	<string>APPL</string>
 	<key>CFBundleShortVersionString</key>
-	<string>2.6.6</string>
+	<string>2.6.7</string>
 	<key>CFBundleSignature</key>
 	<string>????</string>
 	<key>CFBundleURLTypes</key>
@@ -125,125 +125,25 @@
 			<key>CFBundleTypeRole</key>
 			<string>Viewer</string>
 			<key>CFBundleURLName</key>
-			<string>RTSP</string>
+			<string>com.minhtridotnet.vlc-ios6</string>
 			<key>CFBundleURLSchemes</key>
 			<array>
-				<string>rtsp</string>
-			</array>
-		</dict>
-		<dict>
-			<key>CFBundleTypeRole</key>
-			<string>Viewer</string>
-			<key>CFBundleURLName</key>
-			<string>Multimedia Stream URL</string>
-			<key>CFBundleURLSchemes</key>
-			<array>
-				<string>mms</string>
-				<string>mmsh</string>
-			</array>
-		</dict>
-		<dict>
-			<key>CFBundleTypeRole</key>
-			<string>Viewer</string>
-			<key>CFBundleURLName</key>
-			<string>UDP URL</string>
-			<key>CFBundleURLSchemes</key>
-			<array>
-				<string>udp</string>
-			</array>
-		</dict>
-		<dict>
-			<key>CFBundleTypeRole</key>
-			<string>Viewer</string>
-			<key>CFBundleURLName</key>
-			<string>RTP URL</string>
-			<key>CFBundleURLSchemes</key>
-			<array>
-				<string>rtp</string>
-			</array>
-		</dict>
-		<dict>
-			<key>CFBundleTypeRole</key>
-			<string>Viewer</string>
-			<key>CFBundleURLName</key>
-			<string>RTMP</string>
-			<key>CFBundleURLSchemes</key>
-			<array>
-				<string>rtmp</string>
-			</array>
-		</dict>
-		<dict>
-			<key>CFBundleTypeRole</key>
-			<string>Viewer</string>
-			<key>CFBundleURLName</key>
-			<string>SFTP</string>
-			<key>CFBundleURLSchemes</key>
-			<array>
-				<string>sftp</string>
-			</array>
-		</dict>
-		<dict>
-			<key>CFBundleTypeRole</key>
-			<string>Viewer</string>
-			<key>CFBundleURLName</key>
-			<string>FTP</string>
-			<key>CFBundleURLSchemes</key>
-			<array>
-				<string>ftp</string>
-			</array>
-		</dict>
-		<dict>
-			<key>CFBundleTypeRole</key>
-			<string>Viewer</string>
-			<key>CFBundleURLName</key>
-			<string>SMB</string>
-			<key>CFBundleURLSchemes</key>
-			<array>
-				<string>smb</string>
-			</array>
-		</dict>
-		<dict>
-			<key>CFBundleTypeRole</key>
-			<string>Viewer</string>
-			<key>CFBundleURLName</key>
-			<string>Dropbox</string>
-			<key>CFBundleURLSchemes</key>
-			<array>
-				<string>db-a60fc6qj9zdg7bw</string>
-			</array>
-		</dict>
-		<dict>
-			<key>CFBundleTypeRole</key>
-			<string>Viewer</string>
-			<key>CFBundleURLName</key>
-			<string>VLC</string>
-			<key>CFBundleURLSchemes</key>
-			<array>
-				<string>vlc</string>
-			</array>
-		</dict>
-		<dict>
-			<key>CFBundleTypeRole</key>
-			<string>Viewer</string>
-			<key>CFBundleURLName</key>
-			<string>x-callback-url</string>
-			<key>CFBundleURLSchemes</key>
-			<array>
-				<string>vlc-x-callback</string>
+				<string>vlc6</string>
+				<string>vlc6-x-callback</string>
 			</array>
 		</dict>
 	</array>
 	<key>CFBundleVersion</key>
-	<string>266.1</string>
+	<string>267.1</string>
 	<key>LSApplicationCategoryType</key>
 	<string></string>
 	<key>LSRequiresIPhoneOS</key>
 	<true/>
 	<key>NSUserActivityTypes</key>
 	<array>
-		<string>org.videolan.vlc-ios.librarymode</string>
-		<string>org.videolan.vlc-ios.libraryselection</string>
-		<string>org.videolan.vlc-ios.playing</string>
+		<string>com.minhtridotnet.vlc-ios6.librarymode</string>
+		<string>com.minhtridotnet.vlc-ios6.libraryselection</string>
+		<string>com.minhtridotnet.vlc-ios6.playing</string>
 	</array>
 	<key>UIBackgroundModes</key>
 	<array>

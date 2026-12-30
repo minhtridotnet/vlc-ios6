@@ -85,7 +85,7 @@
     id payload = self.managedObject.objectID.URIRepresentation.absoluteString;
     NSDictionary *dict = [VLCWatchMessage messageDictionaryForName:@"playFile"
                                                            payload:payload];
-    [self updateUserActivity:@"org.videolan.vlc-ios.playing" userInfo:@{@"playingmedia":self.managedObject.objectID.URIRepresentation} webpageURL:nil];
+    [self updateUserActivity:@"com.minhtridotnet.vlc-ios6.playing" userInfo:@{@"playingmedia":self.managedObject.objectID.URIRepresentation} webpageURL:nil];
 
     [WKInterfaceController openParentApplication:dict reply:^(NSDictionary *replyInfo, NSError *error) {
         [self showNowPlaying:nil];

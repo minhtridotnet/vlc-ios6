@@ -35,7 +35,7 @@ NSString *const VLCSharedLibraryParserDeterminedNetserviceAsVLCInstance = @"VLCS
     NSArray *parsedContents = [self downloadAndProcessDataFromServer:hostnamePort];
 
     if (parsedContents.count > 0) {
-        if ([[parsedContents.firstObject objectForKey:@"identifier"] isEqualToString:@"org.videolan.vlc-ios"]) {
+        if ([[parsedContents.firstObject objectForKey:@"identifier"] isEqualToString:@"com.minhtridotnet.vlc-ios6"]) {
             [[NSNotificationCenter defaultCenter] postNotificationName:VLCSharedLibraryParserDeterminedNetserviceAsVLCInstance
                                                                 object:self
                                                               userInfo:@{@"aNetService" : aNetService}];

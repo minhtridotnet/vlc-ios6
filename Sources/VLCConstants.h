@@ -81,7 +81,7 @@
 
 #define kBlobHash @"521923d214b9ae628da7987cf621e94c4afdd726"
 
-#define kVLCDarwinNotificationNowPlayingInfoUpdate @"org.videolan.ios-app.nowPlayingInfoUpdate"
+#define kVLCDarwinNotificationNowPlayingInfoUpdate @"com.minhtridotnet.vlc-ios6.nowPlayingInfoUpdate"
 
 #if TARGET_IPHONE_SIMULATOR
 #define WifiInterfaceName @"en1"

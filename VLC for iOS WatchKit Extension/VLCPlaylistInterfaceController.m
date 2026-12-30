@@ -23,7 +23,7 @@
 
 static NSString *const rowType = @"mediaRow";
 static NSString *const VLCDBUpdateNotification = @"VLCUpdateDataBase";
-static NSString *const VLCDBUpdateNotificationRemote = @"org.videolan.ios-app.dbupdate";
+static NSString *const VLCDBUpdateNotificationRemote = @"com.minhtridotnet.vlc-ios6.dbupdate";
 
 @interface VLCPlaylistInterfaceController()
 {
@@ -88,7 +88,7 @@ static NSString *const VLCDBUpdateNotificationRemote = @"org.videolan.ios-app.db
                                    @"folder" : folderRepresentation};
 
         [self invalidateUserActivity];
-        [self updateUserActivity:@"org.videolan.vlc-ios.libraryselection"
+        [self updateUserActivity:@"com.minhtridotnet.vlc-ios6.libraryselection"
                         userInfo:userDict
                       webpageURL:nil];
     } else {
@@ -143,7 +143,7 @@ static NSString *const VLCDBUpdateNotificationRemote = @"org.videolan.ios-app.db
 {
     //should also handle diving into a folder
     [self invalidateUserActivity];
-    [self updateUserActivity:@"org.videolan.vlc-ios.librarymode" userInfo:@{@"state" : @(libraryMode)} webpageURL:nil];
+    [self updateUserActivity:@"com.minhtridotnet.vlc-ios6.librarymode" userInfo:@{@"state" : @(libraryMode)} webpageURL:nil];
     _libraryMode = libraryMode;
 }
 
