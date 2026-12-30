@@ -1,4 +1,4 @@
-"""Build the VLC revision selected by VLCKit and verify static decoder registration."""
+"""Build VLC 2.2.8 for armv7 and verify static decoder registration."""
 import os
 from pathlib import Path
 import re
@@ -7,21 +7,76 @@ import subprocess
 import sys
 
 
+VLC_URL = "https://code.videolan.org/videolan/vlc.git"
+VLC_TAG = "2.2.8"
+CONTRIB_MIRROR = "https://download.videolan.org/pub/contrib"
+
+
+def enable_decoders(script):
+    for codec in ("a52", "avcodec", "ffmpeg"):
+        script = script.replace("--disable-" + codec, "--enable-" + codec)
+    # A configure invocation may omit these options entirely.
+    missing = [flag for flag in ("--enable-a52", "--enable-avcodec") if flag not in script]
+    if missing:
+        script = re.sub(r'(?m)^([ \t]*(?:"?[^ \t\n"]*/)?configure"?)([ \t]+\\[ \t]*$)',
+                        lambda m: m[1] + " " + " ".join(missing) + m[2], script)
+    return script
+
+
+def use_contrib_mirror(vlc):
+    for path in (vlc / "contrib/src").rglob("*.mak"):
+        original = path.read_text()
+        data = re.sub(r"https?://downloads?\.videolan\.org/pub/contrib\b", CONTRIB_MIRROR, original)
+        data = re.sub(r"http://downloads?\.videolan\.org/", "https://download.videolan.org/", data)
+        if path.name == "main.mak" and "# VLC6 HTTPS mirror" not in data:
+            # Old recipes call download directly for HTTP URLs. Preserve the
+            # upstream downloader and checksum rules for both download attempts.
+            data, count = re.subn(r"(?m)^download(\s*[:?+]?=)", r"vlc6_download\1", data)
+            if count:
+                data += f"""
+# VLC6 HTTPS mirror
+download = $(if $(filter http://%,$(1)),$(call vlc6_download,{CONTRIB_MIRROR}/$(notdir $@)) || )$(call vlc6_download,$(1))
+"""
+        if data != original:
+            path.write_text(data)
+
+
+def prepare_vlc(kit):
+    # Run the wrapper with -n so its legacy branch reset and patch queue
+    # cannot replace the release tag with an older VLC snapshot.
+    vlc = kit / "libvlc/vlc"
+    if not vlc.exists():
+        vlc.parent.mkdir(exist_ok=True)
+        subprocess.run(["git", "clone", "--depth", "1", "--branch", VLC_TAG, VLC_URL, "vlc"],
+                       cwd=vlc.parent, check=True)
+    head = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=vlc, text=True).strip()
+    tag = subprocess.check_output(["git", "rev-parse", "refs/tags/" + VLC_TAG + "^{commit}"],
+                                  cwd=vlc, text=True).strip()
+    if head != tag:
+        raise SystemExit(f"{vlc} must be checked out at VLC {VLC_TAG}")
+    print(f"Building VLC {VLC_TAG} ({head})", flush=True)
+    use_contrib_mirror(vlc)
+    ios = vlc / "extras/package/ios/build.sh"
+    if ios.is_file():
+        ios.write_text(enable_decoders(ios.read_text()))
+
+
 def adapt_script(kit, sdk):
-    # The old script uses the active Xcode SDK, builds all slices and invokes
-    # xcodebuild for the wrapper. Keep its VLC checkout, patches and contribs.
     script = (kit / "buildMobileVLCKit.sh").read_text()
-    script = script.replace("git://git.videolan.org/vlc.git", "https://code.videolan.org/videolan/vlc.git")
+    script = re.sub(r"(?m)^([ \t]*)git clone[^\n]*\bvlc(?:-2\.2)?\.git[^\n]*$",
+                    rf"\1git clone --depth 1 --branch {VLC_TAG} {VLC_URL} vlc", script)
+    script = re.sub(r"(?m)^([ \t]*TESTEDHASH=).*$", rf'\1"{VLC_TAG}"', script)
+    script = re.sub(r"(?m)^([ \t]*)git branch --set-upstream-to=.*$", r"\1:", script)
+    if "vlc-2.2.git" in script:
+        raise SystemExit("Unexpected VLC checkout command in buildMobileVLCKit.sh")
     script = script.replace("git://github.com/", "https://github.com/")
     script = re.sub(r"^([ \t]*SDKROOT=).*$", lambda match: match[1] + '"' + str(sdk) + '"', script, flags=re.M)
     script = re.sub(r"^([ \t]*SDK_MIN=).*$", r"\g<1>6.1", script, flags=re.M)
     script = re.sub(r"^([ \t]*(?:ARCHS|ARCHITECTURES|architectures|archs)=).*armv7.*$",
                     r"\g<1>armv7", script, flags=re.M)
     script = re.sub(r"for arch in armv7[ \t]+[^;\n]+", "for arch in armv7", script)
-    script = script.replace("--disable-avcodec", "--enable-avcodec").replace("--disable-a52", "--enable-a52")
-    script = script.replace("--disable-ffmpeg", "--enable-ffmpeg")
+    script = enable_decoders(script)
     script = script.replace("git://code.videolan.org/", "https://code.videolan.org/")
-    script = script.replace("http://git.videolan.org/git/vlc.git", "https://code.videolan.org/videolan/vlc.git")
     script = re.sub(r"(?m)^([ \t]*)(?:buildxcodeproj|xcodebuild)[ \t]+(?:[^\n]*\\\n)*[^\n]*",
                     r"\1:", script)
 
@@ -89,20 +144,26 @@ def collect(kit, lib):
     shutil.copy2(registry, include / registry.name)
     vlc_headers = next(kit.rglob("include/vlc/vlc.h")).parent
     shutil.copytree(vlc_headers, include / "vlc", dirs_exist_ok=True)
+    # The checkout is temporary. Keep all link inputs in the cached library directory.
+    binaries = lib / "vlc"
+    binaries.mkdir(exist_ok=True)
     flags = []
     for archive in all_libraries:
         subprocess.run(["lipo", "-verify_arch", "armv7", archive], check=True)
-        flags.append('"' + str(archive) + '"')
+        target = binaries / archive.name
+        shutil.copy2(archive, target)
+        flags.append('"' + str(target.relative_to(lib.parent.parent)) + '"')
     (lib / "vlc-link.flags").write_text("\n".join(flags) + "\n")
 
 
 def main():
     kit, sdk, lib = map(Path, sys.argv[1:])
+    prepare_vlc(kit)
     script = adapt_script(kit, sdk)
     env = os.environ.copy()
     env.update(SDKROOT=str(sdk), IPHONEOS_DEPLOYMENT_TARGET="6.1", ARCHS="armv7",
                CFLAGS="-Wno-error=implicit-function-declaration -Wno-error=incompatible-pointer-types")
-    arguments = ["bash", script, "-k", sdk.stem.removeprefix("iPhoneOS")]
+    arguments = ["bash", script, "-n", "-k", sdk.stem.removeprefix("iPhoneOS")]
     if re.search(r"\ba\)\s*", script.read_text()):
         arguments.extend(["-a", "armv7"])
     subprocess.run(arguments, cwd=kit, env=env, check=True)
