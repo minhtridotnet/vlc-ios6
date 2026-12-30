@@ -181,10 +181,12 @@ NSString *const VLCPlaybackControllerPlaybackDidFail = @"VLCPlaybackControllerPl
         [self stopPlayback];
         return;
     }
+    NSMutableArray *options = [NSMutableArray array];
     if (self.pathToExternalSubtitlesFile)
-        _listPlayer = [[VLCMediaListPlayer alloc] initWithOptions:@[[NSString stringWithFormat:@"--%@=%@", kVLCSettingSubtitlesFilePath, self.pathToExternalSubtitlesFile]]];
-    else
-        _listPlayer = [[VLCMediaListPlayer alloc] init];
+        [options addObject:[NSString stringWithFormat:@"--%@=%@", kVLCSettingSubtitlesFilePath, self.pathToExternalSubtitlesFile]];
+    if ([defaults boolForKey:kVLCSettingFastDecoding])
+        [options addObject:@"--avcodec-fast"];
+    _listPlayer = options.count ? [[VLCMediaListPlayer alloc] initWithOptions:options] : [[VLCMediaListPlayer alloc] init];
 
     /* video decoding permanently fails if we don't provide a UIView to draw into on init
      * hence we provide one which is not attached to any view controller for off-screen drawing
