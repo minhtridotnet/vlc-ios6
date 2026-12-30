@@ -90,11 +90,16 @@ def adapt_script(kit, sdk):
     lines = script.splitlines(keepends=True)
     lines.insert(1 if script.startswith("#!") else 0,
                  'VLC_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/vlc"\n')
+    # Historical VLCKit uses spushd, a helper that calls pushd "$1".
     script, count = re.subn(
-        r"""(?m)^([ \t]*)pushd[ \t]+['"]?(?:\./)?vlc/extras/package/ios/?['"]?""",
-        r'\1pwd\n\1ls -la\n\1pushd "$VLC_DIR/extras/package/ios"', "".join(lines))
+        r"""(?m)^([ \t]*)(spushd|pushd|cd)[ \t]+['"]?(?:\./)?vlc/extras/package/ios/?['"]?""",
+        r'\1pwd\n\1ls -la\n\1\2 "$VLC_DIR/extras/package/ios"', "".join(lines))
     if not count:
-        raise SystemExit("Cannot locate the iOS pushd in buildMobileVLCKit.sh")
+        candidates = [line for line in lines if "extras/package/ios" in line]
+        raise SystemExit(f"Cannot locate the iOS directory change in buildMobileVLCKit.sh: {candidates}")
+    # Plugin collection also visits the checkout using VLCKit's original layout.
+    script = re.sub(r'(?m)^([ \t]*(?:spushd|pushd|cd)[ \t]+)MobileVLCKit/ImportedSources/vlc(?=/|[ \t]|$)',
+                    r'\1"$VLC_DIR"', script)
     path = kit / "build-armv7.sh"
     path.write_text(script)
     return path
