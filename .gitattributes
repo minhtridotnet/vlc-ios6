@@ -1,0 +1,4 @@
+*.sh text eol=lf
+layout/DEBIAN/postinst text eol=lf
+Makefile text eol=lf
+*.mk text eol=lf

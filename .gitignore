@@ -9,3 +9,8 @@ External
 ImportedSources
 DerivedData
 Pods
+.theos/
+packages/
+Payload/
+*.ipa
+__pycache__/
