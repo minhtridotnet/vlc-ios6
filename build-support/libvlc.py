@@ -31,6 +31,12 @@ def fail_fast(script):
 
 def adapt_ios_script(script):
     script = fail_fast(enable_decoders(script))
+    # VLC 2.2's contrib bootstrap takes --host but rejects --arch. Keep
+    # the armv7 compiler flags and the per-architecture installation prefix.
+    script = re.sub(
+        r"(?m)^[ \t]*\.\./bootstrap\b(?:[^\n]*\\\n)*[^\n]*",
+        lambda command: re.sub(r"[ \t]+--arch=(?:\$\{ARCH\}|\$ARCH|armv7)(?=[ \t\\\n]|$)", "", command[0]),
+        script)
     # The checkout persists across local builds. Apply the host setup only once.
     host_path = 'export PATH="$VLC6_MAKE_BIN:$PATH:$VLC6_HOST_PATH"'
     if host_path in script:
