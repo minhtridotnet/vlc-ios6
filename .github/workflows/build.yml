@@ -27,15 +27,18 @@ jobs:
           HOMEBREW_NO_INSTALLED_DEPENDENTS_CHECK: "1"
         run: |
           set -euo pipefail
-          for tool in pkg-config cmake automake autoconf glibtool; do
-            formula="$tool"
-            if [[ "$tool" == glibtool ]]; then
-              formula=libtool
-            fi
+          brew install libtool || true
+          libtool_bin="$(brew --prefix libtool)/bin"
+          test -x "$libtool_bin/glibtool"
+          test -x "$libtool_bin/glibtoolize"
+          echo "$libtool_bin" >> "$GITHUB_PATH"
+          export PATH="$libtool_bin:$PATH"
+
+          for tool in pkg-config cmake automake autoconf; do
             if ! command -v "$tool" >/dev/null; then
-              brew install "$formula" || true
+              brew install "$tool" || true
               # A link warning can leave the executable available under opt/.
-              bindir="$(brew --prefix "$formula")/bin"
+              bindir="$(brew --prefix "$tool")/bin"
               export PATH="$bindir:$PATH"
               echo "$bindir" >> "$GITHUB_PATH"
             fi

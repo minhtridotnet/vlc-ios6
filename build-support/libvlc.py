@@ -70,21 +70,41 @@ download = $(if $(filter http://%,$(1)),$(call vlc6_download,{CONTRIB_MIRROR}/$(
             path.write_text(data)
 
 
-def fix_libtool_timestamps(vlc):
-    # Refresh distributed Autotools outputs after VLC unpacks and patches
-    # libtool, before configure notices stale inputs and invokes aclocal-1.11.
-    path = vlc / "extras/tools/tools.mak"
-    recipe = (
-        "\tfind libtool \\( -name aclocal.m4 -o -name configure -o -name config-h.in "
-        "-o -name config.h.in -o -name Makefile.in \\) -exec touch {} +\n"
+def install_host_libtool(vlc):
+    tools = vlc / "extras/tools"
+    prefix = Path(subprocess.check_output(["brew", "--prefix", "libtool"], text=True).strip())
+    bin_dir = tools / "build/bin"
+    bin_dir.mkdir(parents=True, exist_ok=True)
+    for name in ("libtool", "libtoolize"):
+        source = prefix / "bin" / ("g" + name)
+        if not source.is_file() or not os.access(source, os.X_OK):
+            raise SystemExit(f"Missing Homebrew executable: {source}")
+        link = bin_dir / name
+        if link.is_symlink() and link.readlink() == source:
+            continue
+        link.unlink(missing_ok=True)
+        link.symlink_to(source)
+
+    macros = tools / "build/share/aclocal"
+    macros.mkdir(parents=True, exist_ok=True)
+    for macro in (prefix / "share/aclocal").glob("*.m4"):
+        shutil.copy2(macro, macros / macro.name)
+
+    # A stamp alone is insufficient: Make can still fetch and unpack libtool
+    # or rebuild it when .automake becomes newer than the stamp.
+    rules = tools / "tools.mak"
+    original = rules.read_text()
+    replacement = (
+        ".libtool:\n"
+        "\ttest -x build/bin/libtool && test -x build/bin/libtoolize\n"
+        "\ttouch $@\n"
     )
-    data = path.read_text()
-    if recipe in data:
-        return
-    target = re.search(r"(?m)^\.libtool[ \t]*:[^\n]*\n", data)
-    if not target:
-        raise SystemExit(f"Missing .libtool target in {path}")
-    path.write_text(data[:target.end()] + recipe + data[target.end():])
+    patched, count = re.subn(r"(?m)^\.libtool[ \t]*:[^\n]*\n(?:\t[^\n]*\n)*", replacement, original)
+    if count != 1:
+        raise SystemExit(f"Expected one .libtool target in {rules}, found {count}")
+    if patched != original:
+        rules.write_text(patched)
+    (tools / ".libtool").touch()
 
 
 def prepare_vlc(kit):
@@ -104,7 +124,7 @@ def prepare_vlc(kit):
         raise SystemExit(f"{vlc} must be checked out at origin/{VLC_BRANCH}")
     print(f"Building VLC 2.2 from {VLC_URL} ({VLC_BRANCH} at {head})", flush=True)
     use_contrib_mirror(vlc)
-    fix_libtool_timestamps(vlc)
+    install_host_libtool(vlc)
     ios = vlc / "extras/package/ios/build.sh"
     if not ios.is_file():
         raise SystemExit(f"Missing VLC iOS build script: {ios}")
