@@ -18,6 +18,13 @@ def fail_fast(script):
     start = 1 if script.startswith("#!") else 0
     if lines[start:start + 1] != ["set -e\n"]:
         lines.insert(start, "set -e\n")
+    # Preserve the failing command even when an upstream script redirects stdout.
+    failure = (
+        "trap 'status=$?; printf \"VLC build failed in %s:%s (exit %s): %s\\n\" "
+        "\"$0\" \"$LINENO\" \"$status\" \"$BASH_COMMAND\" >&2; exit \"$status\"' ERR\n"
+    )
+    if failure not in lines:
+        lines.insert(start + 1, failure)
     # Bash exempts the left hand side of && from errexit.
     return re.sub(r"(?m)^([ \t]*)make[ \t]+&&[ \t]+make\b", r"\1make\n\1make", "".join(lines))
 
@@ -252,10 +259,13 @@ def main():
     env.update(VLC6_HOST_PATH=env["PATH"], VLC6_MAKE_BIN=str(Path(shutil.which("make")).parent),
                SDKROOT=str(sdk), IPHONEOS_DEPLOYMENT_TARGET="6.1", ARCHS="armv7",
                CFLAGS="-Wno-error=implicit-function-declaration -Wno-error=incompatible-pointer-types")
-    arguments = ["bash", "-e", script, "-n", "-k", sdk.stem.removeprefix("iPhoneOS")]
+    # VLCKit forwards -v to the iOS script, which otherwise hides bootstrap
+    # and configure output in /dev/null.
+    arguments = ["bash", "-e", script, "-n", "-v", "-k", sdk.stem.removeprefix("iPhoneOS")]
     if re.search(r"\ba\)\s*", script.read_text()):
         arguments.extend(["-a", "armv7"])
-    subprocess.run(arguments, cwd=kit, env=env, check=True)
+    # Keep diagnostics in the same stream as build output for GitHub Actions.
+    subprocess.run(arguments, cwd=kit, env=env, stderr=subprocess.STDOUT, check=True)
     collect(kit, lib)
 
 
