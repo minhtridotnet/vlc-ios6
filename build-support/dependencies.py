@@ -44,11 +44,23 @@ def checkout(name, url, revision):
 
 def pod(name, version):
     digest = hashlib.md5(name.encode()).hexdigest()
-    spec = f"https://cdn.cocoapods.org/Specs/{'/'.join(digest[:3])}/{name}/{version}/{name}.podspec.json"
-    with urllib.request.urlopen(spec, timeout=60) as response:
-        source = json.load(response)["source"]
-    url = source["git"].replace("git://", "https://").replace("http://", "https://")
-    return checkout(name, url, source.get("commit") or source["tag"])
+    path = f"Specs/{'/'.join(digest[:3])}/{name}/{version}/{name}.podspec.json"
+    print(f"Resolving {name} {version}", flush=True)
+    errors = []
+    for host in ("https://raw.githubusercontent.com/CocoaPods/Specs/master", "https://cdn.cocoapods.org"):
+        request = urllib.request.Request(f"{host}/{path}", headers={"User-Agent": "VLC6-Theos/2.6.7"})
+        try:
+            with urllib.request.urlopen(request, timeout=60) as response:
+                spec = json.load(response)
+        except (OSError, ValueError) as error:
+            errors.append(f"{host}: {error}")
+            continue
+        if spec.get("name") != name or spec.get("version") != version:
+            raise SystemExit(f"Unexpected podspec for {name} {version} from {host}")
+        source = spec["source"]
+        url = source["git"].replace("git://", "https://").replace("http://", "https://")
+        return checkout(name, url, source.get("commit") or source["tag"])
+    raise SystemExit(f"Cannot resolve {name} {version}: {'; '.join(errors)}")
 
 
 def project_sources(directory, target):
