@@ -44,7 +44,6 @@ download = $(if $(filter http://%,$(1)),$(call vlc6_download,{CONTRIB_MIRROR}/$(
 def prepare_vlc(kit):
     # Run the wrapper with -n so its legacy branch reset and patch queue
     # cannot replace the mirror checkout with an older VLC snapshot.
-    # The wrapper runs from the VLCKit root and enters vlc/extras/package/ios.
     vlc = kit / "vlc"
     if not vlc.exists():
         subprocess.run(["git", "clone", "--depth", "1", "--branch", VLC_BRANCH, VLC_URL, "vlc"],
@@ -87,6 +86,15 @@ def adapt_script(kit, sdk):
     script = script.replace("-fembed-bitcode", "")
     if re.search(r"(?m)^\s*xcodebuild\b", script):
         raise SystemExit("Unexpected VLCKit build script. Check the pinned revision.")
+    # The upstream wrapper can change directories before entering the iOS build.
+    lines = script.splitlines(keepends=True)
+    lines.insert(1 if script.startswith("#!") else 0,
+                 'VLC_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/vlc"\n')
+    script, count = re.subn(
+        r"""(?m)^([ \t]*)pushd[ \t]+['"]?(?:\./)?vlc/extras/package/ios/?['"]?""",
+        r'\1pwd\n\1ls -la\n\1pushd "$VLC_DIR/extras/package/ios"', "".join(lines))
+    if not count:
+        raise SystemExit("Cannot locate the iOS pushd in buildMobileVLCKit.sh")
     path = kit / "build-armv7.sh"
     path.write_text(script)
     return path
