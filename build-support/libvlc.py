@@ -1,4 +1,4 @@
-"""Build VLC 2.2.8 for armv7 and verify static decoder registration."""
+"""Build the VLC 2.2 maintenance branch for armv7 and verify static decoder registration."""
 import os
 from pathlib import Path
 import re
@@ -7,8 +7,8 @@ import subprocess
 import sys
 
 
-VLC_URL = "https://code.videolan.org/videolan/vlc.git"
-VLC_TAG = "2.2.8"
+VLC_URL = "https://github.com/videolan/vlc-2.2.git"
+VLC_BRANCH = "master"
 CONTRIB_MIRROR = "https://download.videolan.org/pub/contrib"
 
 
@@ -43,18 +43,21 @@ download = $(if $(filter http://%,$(1)),$(call vlc6_download,{CONTRIB_MIRROR}/$(
 
 def prepare_vlc(kit):
     # Run the wrapper with -n so its legacy branch reset and patch queue
-    # cannot replace the release tag with an older VLC snapshot.
+    # cannot replace the mirror checkout with an older VLC snapshot.
     vlc = kit / "libvlc/vlc"
     if not vlc.exists():
         vlc.parent.mkdir(exist_ok=True)
-        subprocess.run(["git", "clone", "--depth", "1", "--branch", VLC_TAG, VLC_URL, "vlc"],
+        subprocess.run(["git", "clone", "--depth", "1", "--branch", VLC_BRANCH, VLC_URL, "vlc"],
                        cwd=vlc.parent, check=True)
     head = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=vlc, text=True).strip()
-    tag = subprocess.check_output(["git", "rev-parse", "refs/tags/" + VLC_TAG + "^{commit}"],
-                                  cwd=vlc, text=True).strip()
-    if head != tag:
-        raise SystemExit(f"{vlc} must be checked out at VLC {VLC_TAG}")
-    print(f"Building VLC {VLC_TAG} ({head})", flush=True)
+    origin = subprocess.check_output(["git", "remote", "get-url", "origin"], cwd=vlc, text=True).strip()
+    if origin != VLC_URL:
+        raise SystemExit(f"{vlc} has a different origin. Move it aside to clone {VLC_URL}.")
+    branch = subprocess.check_output(["git", "rev-parse", "refs/remotes/origin/" + VLC_BRANCH],
+                                     cwd=vlc, text=True).strip()
+    if head != branch:
+        raise SystemExit(f"{vlc} must be checked out at origin/{VLC_BRANCH}")
+    print(f"Building VLC 2.2 from {VLC_URL} ({VLC_BRANCH} at {head})", flush=True)
     use_contrib_mirror(vlc)
     ios = vlc / "extras/package/ios/build.sh"
     if ios.is_file():
@@ -64,10 +67,10 @@ def prepare_vlc(kit):
 def adapt_script(kit, sdk):
     script = (kit / "buildMobileVLCKit.sh").read_text()
     script = re.sub(r"(?m)^([ \t]*)git clone[^\n]*\bvlc(?:-2\.2)?\.git[^\n]*$",
-                    rf"\1git clone --depth 1 --branch {VLC_TAG} {VLC_URL} vlc", script)
-    script = re.sub(r"(?m)^([ \t]*TESTEDHASH=).*$", rf'\1"{VLC_TAG}"', script)
+                    rf"\1git clone --depth 1 --branch {VLC_BRANCH} {VLC_URL} vlc", script)
+    script = re.sub(r"(?m)^([ \t]*TESTEDHASH=).*$", rf'\1"{VLC_BRANCH}"', script)
     script = re.sub(r"(?m)^([ \t]*)git branch --set-upstream-to=.*$", r"\1:", script)
-    if "vlc-2.2.git" in script:
+    if "git.videolan.org/" in script or "code.videolan.org/videolan/vlc.git" in script:
         raise SystemExit("Unexpected VLC checkout command in buildMobileVLCKit.sh")
     script = script.replace("git://github.com/", "https://github.com/")
     script = re.sub(r"^([ \t]*SDKROOT=).*$", lambda match: match[1] + '"' + str(sdk) + '"', script, flags=re.M)
