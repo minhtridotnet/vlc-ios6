@@ -68,6 +68,9 @@ currentMediaHasTrackToChooseFrom:(BOOL)currentMediaHasTrackToChooseFrom
 @property (nonatomic, readonly) BOOL isPlaying;
 @property (nonatomic, readwrite) VLCRepeatMode repeatMode;
 @property (nonatomic, readwrite) float playbackRate; // default = 1.0
+@property (nonatomic, readonly) BOOL temporarilyFastForwarding;
+- (void)beginTemporaryFastForward;
+- (void)endTemporaryFastForward;
 @property (nonatomic, readwrite) float audioDelay; // in seconds, default = 0.0
 @property (nonatomic, readwrite) float subtitleDelay; // in seconds, default = 0.0
 @property (nonatomic, readonly) BOOL currentMediaHasChapters;

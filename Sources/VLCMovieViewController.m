@@ -846,6 +846,10 @@ typedef NS_ENUM(NSInteger, VLCPanType) {
     }
 
     [self updateTimeDisplayButton];
+    if (fabs(exp2(self.playbackSpeedSlider.value) - controller.playbackRate) > 0.001) {
+        self.playbackSpeedSlider.value = log2(controller.playbackRate);
+        self.playbackSpeedIndicator.text = [NSString stringWithFormat:@"%.2fx", controller.playbackRate];
+    }
 }
 
 - (void)prepareForMediaPlayback:(VLCPlaybackController *)controller

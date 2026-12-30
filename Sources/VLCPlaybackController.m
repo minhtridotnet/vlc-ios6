@@ -43,6 +43,9 @@ NSString *const VLCPlaybackControllerPlaybackDidFail = @"VLCPlaybackControllerPl
     NSUInteger _currentAspectRatioMask;
 
     float _currentPlaybackRate;
+    NSURL *_rateMediaURL;
+    NSString *_rateStorageKey;
+    BOOL _temporarilyFastForwarding;
     NSString *_customEqualizerID;
     NSUInteger _equalizerPreset;
     UIView *_videoOutputViewWrapper;
@@ -193,8 +196,6 @@ NSString *const VLCPlaybackControllerPlaybackDidFail = @"VLCPlaybackControllerPl
     _mediaPlayer = _listPlayer.mediaPlayer;
     [_mediaPlayer setDelegate:self];
     [_mediaPlayer setDrawable:_actualVideoOutputView];
-    if ([[defaults objectForKey:kVLCSettingPlaybackSpeedDefaultValue] floatValue] != 0)
-        [_mediaPlayer setRate: [[defaults objectForKey:kVLCSettingPlaybackSpeedDefaultValue] floatValue]];
     if ([[defaults objectForKey:kVLCSettingDeinterlace] intValue] != 0)
         [_mediaPlayer setDeinterlaceFilter:@"blend"];
     else
@@ -234,6 +235,7 @@ NSString *const VLCPlaybackControllerPlaybackDidFail = @"VLCPlaybackControllerPl
 - (void)_playNewMedia
 {
     [self restoreEqualizer];
+    [self loadPlaybackRateForURL:self.mediaList ? [self.mediaList mediaAtIndex:self.itemInMediaListToBePlayedFirst].url : self.url];
 
     _mediaWasJustStarted = YES;
 
@@ -268,6 +270,9 @@ NSString *const VLCPlaybackControllerPlaybackDidFail = @"VLCPlaybackControllerPl
 
 - (void)stopPlayback
 {
+    [self endTemporaryFastForward];
+    _rateMediaURL = nil;
+    _rateStorageKey = nil;
     if (_mediaPlayer) {
         @try {
             [_mediaPlayer removeObserver:self forKeyPath:@"time"];
@@ -400,7 +405,15 @@ NSString *const VLCPlaybackControllerPlaybackDidFail = @"VLCPlaybackControllerPl
 
 - (void)observeValueForKeyPath:(NSString *)keyPath ofObject:(id)object change:(NSDictionary *)change context:(void *)context
 {
+    NSURL *url = _mediaPlayer.media.url;
+    if (!url)
+        return;
+    if (![url isEqual:_rateMediaURL]) {
+        [self loadPlaybackRateForURL:url];
+        _mediaWasJustStarted = YES;
+    }
     if (_mediaWasJustStarted) {
+        [_mediaPlayer setRate:_temporarilyFastForwarding ? 2.f : _currentPlaybackRate];
         [self restoreEqualizer];
         _mediaWasJustStarted = NO;
         if (self.mediaList) {
@@ -455,18 +468,80 @@ NSString *const VLCPlaybackControllerPlaybackDidFail = @"VLCPlaybackControllerPl
     return _mediaIsAudioOnly;
 }
 
+static NSString *const VLCVideoPlaybackRatesKey = @"VideoPlaybackRates";
+
+- (NSString *)playbackRateKeyForURL:(NSURL *)url
+{
+    if (!url.isFileURL)
+        return nil;
+    MLFile *item = [MLFile fileForURL:url].firstObject;
+    if ([item isKindOfType:kMLFileTypeAudio])
+        return nil;
+    if (item && !item.objectID.isTemporaryID)
+        return item.objectID.URIRepresentation.absoluteString;
+    NSString *path = url.path;
+    NSString *root = [NSHomeDirectory() stringByAppendingString:@"/"];
+    return [path hasPrefix:root] ? [path substringFromIndex:root.length] : path;
+}
+
+- (void)loadPlaybackRateForURL:(NSURL *)url
+{
+    [self endTemporaryFastForward];
+    _rateMediaURL = url;
+    _rateStorageKey = [self playbackRateKeyForURL:url];
+    NSUserDefaults *defaults = [NSUserDefaults standardUserDefaults];
+    NSDictionary *rates = [defaults dictionaryForKey:VLCVideoPlaybackRatesKey];
+    float rate = _rateStorageKey ? [rates[_rateStorageKey] floatValue] : 0.f;
+    if (!isfinite(rate) || rate <= 0.f)
+        rate = [defaults floatForKey:kVLCSettingPlaybackSpeedDefaultValue];
+    _currentPlaybackRate = isfinite(rate) && rate > 0.f ? rate : 1.f;
+    [_mediaPlayer setRate:_currentPlaybackRate];
+}
+
 - (float)playbackRate
 {
-    float f_rate = _mediaPlayer.rate;
-    _currentPlaybackRate = f_rate;
-    return f_rate;
+    return _currentPlaybackRate > 0.f ? _currentPlaybackRate : 1.f;
 }
 
 - (void)setPlaybackRate:(float)playbackRate
 {
-    if (_currentPlaybackRate != playbackRate)
-        [_mediaPlayer setRate:playbackRate];
+    if (!isfinite(playbackRate) || playbackRate <= 0.f || !_mediaPlayer)
+        return;
+    if (_mediaPlayer.media.url && ![_mediaPlayer.media.url isEqual:_rateMediaURL])
+        [self loadPlaybackRateForURL:_mediaPlayer.media.url];
     _currentPlaybackRate = playbackRate;
+    if (!_temporarilyFastForwarding)
+        [_mediaPlayer setRate:playbackRate];
+    if (_rateStorageKey) {
+        NSUserDefaults *defaults = [NSUserDefaults standardUserDefaults];
+        NSMutableDictionary *rates = [[defaults dictionaryForKey:VLCVideoPlaybackRatesKey] mutableCopy];
+        if (!rates)
+            rates = [NSMutableDictionary dictionary];
+        rates[_rateStorageKey] = @(playbackRate);
+        [defaults setObject:rates forKey:VLCVideoPlaybackRatesKey];
+    }
+    [self setNeedsMetadataUpdate];
+}
+
+- (BOOL)temporarilyFastForwarding
+{
+    return _temporarilyFastForwarding;
+}
+
+- (void)beginTemporaryFastForward
+{
+    if (!_mediaPlayer.isPlaying || _temporarilyFastForwarding || _mediaIsAudioOnly)
+        return;
+    _temporarilyFastForwarding = YES;
+    [_mediaPlayer setRate:2.f];
+}
+
+- (void)endTemporaryFastForward
+{
+    if (!_temporarilyFastForwarding)
+        return;
+    _temporarilyFastForwarding = NO;
+    [_mediaPlayer setRate:self.playbackRate];
 }
 
 - (void)setAudioDelay:(float)audioDelay
@@ -489,6 +564,9 @@ NSString *const VLCPlaybackControllerPlaybackDidFail = @"VLCPlaybackControllerPl
 - (void)mediaPlayerStateChanged:(NSNotification *)aNotification
 {
     VLCMediaPlayerState currentState = _mediaPlayer.state;
+    if (currentState == VLCMediaPlayerStatePaused || currentState == VLCMediaPlayerStateStopped ||
+        currentState == VLCMediaPlayerStateEnded || currentState == VLCMediaPlayerStateError)
+        [self endTemporaryFastForward];
 
     if (currentState == VLCMediaPlayerStateBuffering) {
         /* attach delegate */
@@ -800,6 +878,7 @@ static NSString *const VLCEqualizerProfilesKey = @"EqualizerProfiles";
 #pragma mark - AVSession delegate
 - (void)beginInterruption
 {
+    [self endTemporaryFastForward];
     if ([_mediaPlayer isPlaying]) {
         [_mediaPlayer pause];
         _shouldResumePlayingAfterInteruption = YES;
@@ -1141,7 +1220,7 @@ static inline NSArray * RemoteCommandCenterCommandsToHandle(MPRemoteCommandCente
     } else if (event.command == cc.changePlaybackRateCommand) {
         if ([event isKindOfClass:[MPChangePlaybackRateCommandEvent class]]) {
             MPChangePlaybackRateCommandEvent *rateEvent = (MPChangePlaybackRateCommandEvent *)event;
-            [_mediaPlayer setRate:rateEvent.playbackRate];
+            self.playbackRate = rateEvent.playbackRate;
         } else {
             result = MPRemoteCommandHandlerStatusCommandFailed;
         }
@@ -1199,6 +1278,7 @@ static inline NSArray * RemoteCommandCenterCommandsToHandle(MPRemoteCommandCente
 
 - (void)applicationWillResignActive:(NSNotification *)aNotification
 {
+    [self endTemporaryFastForward];
     [self _savePlaybackState];
 
     if (![[[NSUserDefaults standardUserDefaults] objectForKey:kVLCSettingContinueAudioInBackgroundKey] boolValue]) {
