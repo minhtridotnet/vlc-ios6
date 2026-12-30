@@ -31,7 +31,7 @@ def run(*args, cwd=ROOT, **kwargs):
 def checkout(name, url, revision):
     directory = SOURCE / name
     if not directory.exists():
-        run("git", "clone", "--no-checkout", "--recursive", url, directory)
+        run("git", "clone", "--no-checkout", url, directory)
         run("git", "checkout", "--detach", revision, cwd=directory)
         run("git", "submodule", "update", "--init", "--recursive", cwd=directory)
     head = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=directory, text=True).strip()
@@ -115,10 +115,15 @@ def build(target):
     if not sdkroot.is_dir():
         raise SystemExit(f"Missing SDK: {sdkroot}")
     stamp = LIB / "build-target"
-    if stamp.exists() and stamp.read_text() == target and all(
+    revision = hashlib.sha256()
+    for path in (Path(__file__), Path("build-support/libraries.mk"), Path("build-support/libvlc.py")):
+        revision.update(path.read_bytes())
+    build_id = target + ":" + revision.hexdigest()
+    if stamp.exists() and stamp.read_text() == build_id and all(
             (LIB / name).is_file() for name in ("libMobileVLCKit.a", "libMediaLibraryKit.a",
                                                  "libVLCDependencies.a", "vlc-link.flags")):
         return
+    stamp.unlink(missing_ok=True)
     for folder in (SOURCE, INCLUDE, LIB):
         folder.mkdir(parents=True, exist_ok=True)
     if not (EXTERNAL / "src").exists():
@@ -136,12 +141,18 @@ def build(target):
     for folder in dependencies + [http]:
         stage_headers(folder)
     for namespace in ("MediaLibraryKit", "MobileVLCKit"):
+        if not (INCLUDE / namespace / (namespace + ".h")).exists():
+            raise SystemExit(f"Missing public header for {namespace}")
         for header in (INCLUDE / namespace).glob("*.h"):
             shutil.copy2(header, INCLUDE / header.name)
 
     http_files = set(re.findall(r"/\* ([^/]+?\.m) in Sources \*/",
                                 Path("VLC for iOS.xcodeproj/project.pbxproj").read_text()))
     sources = [path for path in http.rglob("*.m") if path.name in http_files]
+    required = {"HTTPServer.m", "HTTPConnection.m", "GCDAsyncSocket.m", "MultipartFormDataParser.m"}
+    missing = required - {path.name for path in sources}
+    if missing:
+        raise SystemExit(f"Missing CocoaHTTPServer sources: {sorted(missing)}")
     for folder in dependencies:
         sources.extend(dependency_sources(folder))
     inputs = write_inputs("VLCDependencies", sources, "-I../Sources")
@@ -157,7 +168,7 @@ def build(target):
         archive = next((EXTERNAL / ".theos/obj").rglob(name))
         run("lipo", "-verify_arch", "armv7", archive)
         shutil.copy2(archive, LIB / name)
-    stamp.write_text(target)
+    stamp.write_text(build_id)
 
 
 if __name__ == "__main__":

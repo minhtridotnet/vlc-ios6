@@ -1,4 +1,5 @@
 ARCHS = armv7
+export IPHONEOS_DEPLOYMENT_TARGET = 6.1
 TARGET = iphone:clang:8.4:6.1
 ifeq ($(wildcard $(THEOS)/sdks/iPhoneOS8.4.sdk),)
 TARGET = iphone:clang:9.3:6.1
@@ -21,7 +22,7 @@ VLC6_LIBRARIES = xml2 bz2 sqlite3 iconv z c++ resolv
 VLC6_CFLAGS = -fobjc-arc -fblocks -ISources -ISharedSources -IPAPasscode -IExternal/include \
     -I$(SYSROOT)/usr/include/libxml2 -include "Sources/VLC for iOS-Prefix.pch" \
     -Wno-error -Wno-deprecated-declarations
-VLC6_LDFLAGS = -ObjC -LExternal/lib -lMediaLibraryKit -lMobileVLCKit -lVLCDependencies \
+VLC6_LDFLAGS = -ObjC -Wl,-no_pie -LExternal/lib -lMediaLibraryKit -lMobileVLCKit -lVLCDependencies \
     @External/lib/vlc-link.flags
 
 include $(THEOS_MAKE_PATH)/application.mk
