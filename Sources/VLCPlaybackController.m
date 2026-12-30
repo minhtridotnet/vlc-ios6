@@ -43,6 +43,8 @@ NSString *const VLCPlaybackControllerPlaybackDidFail = @"VLCPlaybackControllerPl
     NSUInteger _currentAspectRatioMask;
 
     float _currentPlaybackRate;
+    NSString *_customEqualizerID;
+    NSUInteger _equalizerPreset;
     UIView *_videoOutputViewWrapper;
     UIView *_actualVideoOutputView;
     UIView *_preBackgroundWrapperView;
@@ -231,10 +233,7 @@ NSString *const VLCPlaybackControllerPlaybackDidFail = @"VLCPlaybackControllerPl
 
 - (void)_playNewMedia
 {
-    // Set last selected equalizer profile
-    unsigned int profile = (unsigned int)[[[NSUserDefaults standardUserDefaults] objectForKey:kVLCSettingEqualizerProfile] integerValue];
-    [_mediaPlayer resetEqualizerFromProfile:profile];
-    [_mediaPlayer setPreAmplification:[_mediaPlayer preAmplification]];
+    [self restoreEqualizer];
 
     _mediaWasJustStarted = YES;
 
@@ -402,6 +401,7 @@ NSString *const VLCPlaybackControllerPlaybackDidFail = @"VLCPlaybackControllerPl
 - (void)observeValueForKeyPath:(NSString *)keyPath ofObject:(id)object change:(NSDictionary *)change context:(void *)context
 {
     if (_mediaWasJustStarted) {
+        [self restoreEqualizer];
         _mediaWasJustStarted = NO;
         if (self.mediaList) {
             MLFile *item;
@@ -637,6 +637,7 @@ NSString *const VLCPlaybackControllerPlaybackDidFail = @"VLCPlaybackControllerPl
 
     // For some reason we have to apply again preamp to apply change
     [_mediaPlayer setPreAmplification:[_mediaPlayer preAmplification]];
+    [self saveEqualizerState];
 }
 
 - (CGFloat)amplificationOfBand:(unsigned int)index
@@ -644,15 +645,142 @@ NSString *const VLCPlaybackControllerPlaybackDidFail = @"VLCPlaybackControllerPl
     return [_mediaPlayer amplificationOfBand:index];
 }
 
-- (NSArray *)equalizerProfiles
+static NSString *const VLCEqualizerStateKey = @"EqualizerState";
+static NSString *const VLCEqualizerProfilesKey = @"EqualizerProfiles";
+
+- (NSArray *)customEqualizerProfiles
 {
-    return _mediaPlayer.equalizerProfiles;
+    return [[NSUserDefaults standardUserDefaults] arrayForKey:VLCEqualizerProfilesKey] ?: @[];
 }
 
-- (void)resetEqualizerFromProfile:(unsigned int)profile
+- (NSUInteger)builtInEqualizerProfileCount
 {
-    [[NSUserDefaults standardUserDefaults] setObject:@(profile) forKey:kVLCSettingEqualizerProfile];
-    [_mediaPlayer resetEqualizerFromProfile:profile];
+    return _mediaPlayer.equalizerProfiles.count;
+}
+
+- (NSArray *)equalizerProfiles
+{
+    NSArray *names = _mediaPlayer.equalizerProfiles ?: @[];
+    return [names arrayByAddingObjectsFromArray:[self.customEqualizerProfiles valueForKey:@"name"]];
+}
+
+- (NSInteger)selectedEqualizerProfile
+{
+    if (!_customEqualizerID)
+        return (NSInteger)_equalizerPreset;
+    NSUInteger index = [[self.customEqualizerProfiles valueForKey:@"id"] indexOfObject:_customEqualizerID];
+    return index == NSNotFound ? NSNotFound : self.builtInEqualizerProfileCount + index;
+}
+
+- (NSDictionary *)equalizerState
+{
+    NSMutableArray *bands = [NSMutableArray arrayWithCapacity:10];
+    for (unsigned i = 0; i < 10; i++)
+        [bands addObject:@([self amplificationOfBand:i])];
+    return @{@"preset": @(_equalizerPreset), @"id": _customEqualizerID ?: @"",
+             @"preamp": @(self.preAmplification), @"bands": bands};
+}
+
+- (void)saveEqualizerState
+{
+    if (_mediaPlayer)
+        [[NSUserDefaults standardUserDefaults] setObject:self.equalizerState forKey:VLCEqualizerStateKey];
+}
+
+- (void)applyEqualizerState:(NSDictionary *)state
+{
+    NSUserDefaults *defaults = [NSUserDefaults standardUserDefaults];
+    NSUInteger preset = [state[@"preset"] unsignedIntegerValue];
+    if (!state)
+        preset = [defaults integerForKey:kVLCSettingEqualizerProfile];
+    _equalizerPreset = preset == NSNotFound || preset < self.builtInEqualizerProfileCount ? preset : 0;
+    NSString *identifier = state[@"id"];
+    _customEqualizerID = [identifier isKindOfClass:[NSString class]] && identifier.length ? identifier : nil;
+    [_mediaPlayer resetEqualizerFromProfile:_equalizerPreset == NSNotFound ? 0 : (unsigned)_equalizerPreset];
+    NSArray *bands = state[@"bands"];
+    BOOL valid = [bands isKindOfClass:[NSArray class]] && bands.count == 10 &&
+        [state[@"preamp"] isKindOfClass:[NSNumber class]];
+    if (valid) {
+        for (id value in bands)
+            if (![value isKindOfClass:[NSNumber class]])
+                valid = NO;
+    }
+    if (valid) {
+        _mediaPlayer.equalizerEnabled = YES;
+        for (unsigned i = 0; i < 10; i++)
+            [_mediaPlayer setAmplification:[bands[i] floatValue] forBand:i];
+        [_mediaPlayer setPreAmplification:[state[@"preamp"] floatValue]];
+    } else {
+        [_mediaPlayer setPreAmplification:_mediaPlayer.preAmplification];
+    }
+}
+
+- (void)restoreEqualizer
+{
+    [self applyEqualizerState:[[NSUserDefaults standardUserDefaults] dictionaryForKey:VLCEqualizerStateKey]];
+}
+
+- (void)resetEqualizerFromProfile:(unsigned)profile
+{
+    NSUInteger count = self.builtInEqualizerProfileCount;
+    if (profile < count) {
+        [[NSUserDefaults standardUserDefaults] setInteger:profile forKey:kVLCSettingEqualizerProfile];
+        [self applyEqualizerState:nil];
+    } else {
+        NSArray *profiles = self.customEqualizerProfiles;
+        if (profile - count >= profiles.count)
+            return;
+        [self applyEqualizerState:profiles[profile - count]];
+    }
+    [self saveEqualizerState];
+}
+
+- (BOOL)renameEqualizerProfile:(NSUInteger)index toName:(NSString *)name
+{
+    name = [name stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]];
+    NSMutableArray *profiles = [self.customEqualizerProfiles mutableCopy];
+    if (!name.length || index < self.builtInEqualizerProfileCount)
+        return NO;
+    index -= self.builtInEqualizerProfileCount;
+    if (index > profiles.count)
+        return NO;
+    for (NSString *existing in _mediaPlayer.equalizerProfiles)
+        if ([existing caseInsensitiveCompare:name] == NSOrderedSame)
+            return NO;
+    for (NSUInteger i = 0; i < profiles.count; i++)
+        if (i != index && [profiles[i][@"name"] caseInsensitiveCompare:name] == NSOrderedSame)
+            return NO;
+
+    if (index == profiles.count) {
+        _customEqualizerID = [[NSUUID UUID] UUIDString];
+        [profiles addObject:self.equalizerState];
+        [self saveEqualizerState];
+    }
+    NSMutableDictionary *profile = [profiles[index] mutableCopy];
+    profile[@"name"] = name;
+    profiles[index] = profile;
+    [[NSUserDefaults standardUserDefaults] setObject:profiles forKey:VLCEqualizerProfilesKey];
+    return YES;
+}
+
+- (BOOL)saveEqualizerProfileNamed:(NSString *)name
+{
+    return [self renameEqualizerProfile:self.equalizerProfiles.count toName:name];
+}
+
+- (void)deleteEqualizerProfile:(NSUInteger)index
+{
+    NSMutableArray *profiles = [self.customEqualizerProfiles mutableCopy];
+    if (index < self.builtInEqualizerProfileCount || index >= self.equalizerProfiles.count)
+        return;
+    index -= self.builtInEqualizerProfileCount;
+    if ([profiles[index][@"id"] isEqualToString:_customEqualizerID]) {
+        _customEqualizerID = nil;
+        _equalizerPreset = NSNotFound;
+        [self saveEqualizerState];
+    }
+    [profiles removeObjectAtIndex:index];
+    [[NSUserDefaults standardUserDefaults] setObject:profiles forKey:VLCEqualizerProfilesKey];
 }
 
 - (void)setPreAmplification:(CGFloat)preAmplification
@@ -661,6 +789,7 @@ NSString *const VLCPlaybackControllerPlaybackDidFail = @"VLCPlaybackControllerPl
         [_mediaPlayer setEqualizerEnabled:YES];
 
     [_mediaPlayer setPreAmplification:preAmplification];
+    [self saveEqualizerState];
 }
 
 - (CGFloat)preAmplification

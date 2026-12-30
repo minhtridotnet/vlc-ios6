@@ -250,3 +250,5 @@
 "OBJECT_TYPE_FILE_AUDIO"="Audio file";
 
 "LONGPRESS_TO_STOP"="Long-press to stop playback.";
+"SAVE_EQ_PROFILE"="Save Equalizer Profile";
+"EQ_NAME_ERROR"="Enter a unique profile name.";

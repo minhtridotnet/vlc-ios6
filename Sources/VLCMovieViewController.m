@@ -1111,6 +1111,7 @@ currentMediaHasTrackToChooseFrom:(BOOL)currentMediaHasTrackToChooseFrom
         _trackSelectorContainer.hidden = YES;
 
         self.videoFilterView.hidden = _videoFiltersHidden = YES;
+        [_equalizerView reloadData];
         _equalizerView.alpha = 1.;
         _equalizerView.hidden = NO;
     } else

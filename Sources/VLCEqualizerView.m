@@ -250,6 +250,11 @@
     CGFloat tableInset = frame.size.height - vertical_padding_down + 25.;
     _tableView = [[UITableView alloc] initWithFrame:CGRectMake(0,tableInset,frame.size.width, frame.size.height - tableInset)
                                               style:UITableViewStylePlain];
+    UIButton *saveButton = [UIButton buttonWithType:UIButtonTypeRoundedRect];
+    saveButton.frame = CGRectMake(0, 0, frame.size.width, 34);
+    [saveButton setTitle:NSLocalizedString(@"SAVE_EQ_PROFILE", nil) forState:UIControlStateNormal];
+    [saveButton addTarget:self action:@selector(saveProfile) forControlEvents:UIControlEventTouchUpInside];
+    _tableView.tableHeaderView = saveButton;
     _tableView.delegate = self;
     _tableView.dataSource = self;
     _tableView.separatorColor = [UIColor clearColor];
@@ -286,6 +291,7 @@
 
 - (void)reloadData
 {
+    [self.tableView reloadData];
     if (self.delegate) {
         _preAmp_slider.value = [self.delegate preAmplification];
         _60_slider.value = [self.delegate amplificationOfBand:0];
@@ -332,12 +338,9 @@
     NSInteger row = indexPath.row;
 
     cell.textLabel.text = [[self.delegate equalizerProfiles] objectAtIndex:row];
-    unsigned int profile = (unsigned int)[[[NSUserDefaults standardUserDefaults] objectForKey:kVLCSettingEqualizerProfile] integerValue];
-
-    if (profile == row)
-        [cell setShowsCurrentTrack:YES];
-    else
-        [cell setShowsCurrentTrack:NO];
+    cell.accessoryType = row >= self.delegate.builtInEqualizerProfileCount ?
+        UITableViewCellAccessoryDetailDisclosureButton : UITableViewCellAccessoryNone;
+    [cell setShowsCurrentTrack:self.delegate.selectedEqualizerProfile == row];
 
     return cell;
 }
@@ -354,7 +357,63 @@
 
     [self.delegate resetEqualizerFromProfile:(unsigned)index];
     [self reloadData];
-    [self.tableView reloadData];
+    if ([self.UIdelegate respondsToSelector:@selector(equalizerViewReceivedUserInput)])
+        [self.UIdelegate equalizerViewReceivedUserInput];
+}
+
+- (void)saveProfile
+{
+    [self promptForProfileNameAtIndex:NSNotFound];
+}
+
+- (void)promptForProfileNameAtIndex:(NSUInteger)index
+{
+    BOOL saving = index == NSNotFound;
+    NSString *title = saving ? NSLocalizedString(@"SAVE_EQ_PROFILE", nil) : NSLocalizedString(@"BUTTON_RENAME", nil);
+    VLCAlertView *alert = [[VLCAlertView alloc] initWithTitle:title message:nil
+                                           cancelButtonTitle:NSLocalizedString(@"BUTTON_CANCEL", nil)
+                                           otherButtonTitles:@[NSLocalizedString(@"BUTTON_SAVE", nil)]];
+    alert.alertViewStyle = UIAlertViewStylePlainTextInput;
+    UITextField *field = [alert textFieldAtIndex:0];
+    if (!saving)
+        field.text = self.delegate.equalizerProfiles[index];
+    alert.completion = ^(BOOL cancelled, NSInteger buttonIndex) {
+        if (cancelled)
+            return;
+        BOOL accepted = saving ? [self.delegate saveEqualizerProfileNamed:field.text] :
+            [self.delegate renameEqualizerProfile:index toName:field.text];
+        if (accepted)
+            [self reloadData];
+        else {
+            VLCAlertView *error = [[VLCAlertView alloc] initWithTitle:NSLocalizedString(@"EQ_NAME_ERROR", nil)
+                                                             message:nil cancelButtonTitle:@"OK" otherButtonTitles:nil];
+            [error show];
+        }
+    };
+    if ([self.UIdelegate respondsToSelector:@selector(equalizerViewReceivedUserInput)])
+        [self.UIdelegate equalizerViewReceivedUserInput];
+    [alert show];
+}
+
+- (void)tableView:(UITableView *)tableView accessoryButtonTappedForRowWithIndexPath:(NSIndexPath *)indexPath
+{
+    NSUInteger index = indexPath.row;
+    VLCAlertView *alert = [[VLCAlertView alloc] initWithTitle:self.delegate.equalizerProfiles[index]
+                                                      message:nil cancelButtonTitle:NSLocalizedString(@"BUTTON_CANCEL", nil)
+                                            otherButtonTitles:@[NSLocalizedString(@"BUTTON_RENAME", nil), NSLocalizedString(@"BUTTON_DELETE", nil)]];
+    alert.completion = ^(BOOL cancelled, NSInteger buttonIndex) {
+        if (cancelled)
+            return;
+        if (buttonIndex == 1)
+            [self promptForProfileNameAtIndex:index];
+        else {
+            [self.delegate deleteEqualizerProfile:index];
+            [self reloadData];
+        }
+    };
+    if ([self.UIdelegate respondsToSelector:@selector(equalizerViewReceivedUserInput)])
+        [self.UIdelegate equalizerViewReceivedUserInput];
+    [alert show];
 }
 
 @end

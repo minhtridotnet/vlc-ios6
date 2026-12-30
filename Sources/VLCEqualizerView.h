@@ -22,6 +22,11 @@
 - (CGFloat)amplificationOfBand:(unsigned)index;
 - (NSArray *)equalizerProfiles;
 - (void)resetEqualizerFromProfile:(unsigned)profile;
+@property (nonatomic, readonly) NSInteger selectedEqualizerProfile;
+@property (nonatomic, readonly) NSUInteger builtInEqualizerProfileCount;
+- (BOOL)saveEqualizerProfileNamed:(NSString *)name;
+- (BOOL)renameEqualizerProfile:(NSUInteger)index toName:(NSString *)name;
+- (void)deleteEqualizerProfile:(NSUInteger)index;
 
 @end
 
