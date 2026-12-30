@@ -559,13 +559,10 @@ typedef NS_ENUM(NSInteger, VLCPanType) {
 
 - (BOOL)gestureRecognizer:(UIGestureRecognizer *)gestureRecognizer shouldReceiveTouch:(UITouch *)touch
 {
+    BOOL videoTouch = touch.view == self.view || touch.view == self.movieView || [touch.view isDescendantOfView:self.movieView];
     if (gestureRecognizer == _doubleTapRecognizer || gestureRecognizer == _holdRecognizer)
-        return _swipeGesturesEnabled && !_interfaceIsLocked && !self.playbackController.audioOnlyPlaybackSession &&
-            (touch.view == self.view || touch.view == self.movieView || [touch.view isDescendantOfView:self.movieView]);
-    if (touch.view != self.view)
-        return NO;
-
-    return YES;
+        return videoTouch && _swipeGesturesEnabled && !_interfaceIsLocked && !self.playbackController.audioOnlyPlaybackSession;
+    return videoTouch;
 }
 
 - (BOOL)gestureRecognizer:(UIGestureRecognizer *)gestureRecognizer shouldRecognizeSimultaneouslyWithGestureRecognizer:(UIGestureRecognizer *)otherGestureRecognizer
@@ -578,7 +575,7 @@ typedef NS_ENUM(NSInteger, VLCPanType) {
 {
     VLCMediaPlayer *player = self.playbackController.mediaPlayer;
     NSInteger duration = self.playbackController.mediaDuration;
-    if (!player.isSeekable || duration <= 0)
+    if (![player isSeekable] || duration <= 0)
         return;
     NSInteger seconds = [[NSUserDefaults standardUserDefaults] integerForKey:kVLCSettingDoubleTapInterval];
     if (seconds <= 0 || seconds > 60)
@@ -939,6 +936,7 @@ typedef NS_ENUM(NSInteger, VLCPanType) {
 
 - (void)playbackDidStop:(NSNotification *)notification
 {
+    [self updateSleepTimerButton];
     [self minimizePlayback:nil];
 }
 
@@ -1537,7 +1535,7 @@ currentMediaHasTrackToChooseFrom:(BOOL)currentMediaHasTrackToChooseFrom
 {
     LOCKCHECK;
 
-    if (!_swipeGesturesEnabled || !self.playbackController.mediaPlayer.isSeekable)
+    if (!_swipeGesturesEnabled || ![self.playbackController.mediaPlayer isSeekable])
         return;
 
     NSString * hudString = @" ";

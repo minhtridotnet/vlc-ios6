@@ -134,7 +134,7 @@ NSString *const VLCPlaybackControllerPlaybackDidFail = @"VLCPlaybackControllerPl
 - (BOOL)_isMediaSuitableForDevice:(VLCMedia *)media
 {
     NSArray *tracksInfo = media.tracksInformation;
-    double width, height = 0;
+    double width = 0, height = 0;
     NSDictionary *track;
     for (NSUInteger x = 0; x < tracksInfo.count; x++) {
         track = tracksInfo[x];
@@ -237,7 +237,10 @@ NSString *const VLCPlaybackControllerPlaybackDidFail = @"VLCPlaybackControllerPl
 - (void)_playNewMedia
 {
     [self restoreEqualizer];
-    [self loadPlaybackRateForURL:self.mediaList ? [self.mediaList mediaAtIndex:self.itemInMediaListToBePlayedFirst].url : self.url];
+    NSURL *url = self.url;
+    if (self.mediaList)
+        url = [self.mediaList mediaAtIndex:self.itemInMediaListToBePlayedFirst].url;
+    [self loadPlaybackRateForURL:url];
 
     _mediaWasJustStarted = YES;
 
@@ -411,10 +414,7 @@ NSString *const VLCPlaybackControllerPlaybackDidFail = @"VLCPlaybackControllerPl
     NSURL *url = _mediaPlayer.media.url;
     if (!url)
         return;
-    if (![url isEqual:_rateMediaURL]) {
-        [self loadPlaybackRateForURL:url];
-        _mediaWasJustStarted = YES;
-    }
+    [self updateMediaIdentity:url];
     if (_mediaWasJustStarted) {
         [_mediaPlayer setRate:_temporarilyFastForwarding ? 2.f : _currentPlaybackRate];
         [self restoreEqualizer];
@@ -487,6 +487,14 @@ static NSString *const VLCVideoPlaybackRatesKey = @"VideoPlaybackRates";
     return [path hasPrefix:root] ? [path substringFromIndex:root.length] : path;
 }
 
+- (void)updateMediaIdentity:(NSURL *)url
+{
+    if (url && ![url isEqual:_rateMediaURL]) {
+        [self loadPlaybackRateForURL:url];
+        _mediaWasJustStarted = YES;
+    }
+}
+
 - (void)loadPlaybackRateForURL:(NSURL *)url
 {
     [self endTemporaryFastForward];
@@ -495,9 +503,9 @@ static NSString *const VLCVideoPlaybackRatesKey = @"VideoPlaybackRates";
     NSUserDefaults *defaults = [NSUserDefaults standardUserDefaults];
     NSDictionary *rates = [defaults dictionaryForKey:VLCVideoPlaybackRatesKey];
     float rate = _rateStorageKey ? [rates[_rateStorageKey] floatValue] : 0.f;
-    if (!isfinite(rate) || rate <= 0.f)
+    if (!isfinite(rate) || rate < 0.25f || rate > 4.f)
         rate = [defaults floatForKey:kVLCSettingPlaybackSpeedDefaultValue];
-    _currentPlaybackRate = isfinite(rate) && rate > 0.f ? rate : 1.f;
+    _currentPlaybackRate = isfinite(rate) && rate >= 0.25f && rate <= 4.f ? rate : 1.f;
     [_mediaPlayer setRate:_currentPlaybackRate];
 }
 
@@ -508,10 +516,9 @@ static NSString *const VLCVideoPlaybackRatesKey = @"VideoPlaybackRates";
 
 - (void)setPlaybackRate:(float)playbackRate
 {
-    if (!isfinite(playbackRate) || playbackRate <= 0.f || !_mediaPlayer)
+    if (!isfinite(playbackRate) || playbackRate < 0.25f || playbackRate > 4.f || !_mediaPlayer)
         return;
-    if (_mediaPlayer.media.url && ![_mediaPlayer.media.url isEqual:_rateMediaURL])
-        [self loadPlaybackRateForURL:_mediaPlayer.media.url];
+    [self updateMediaIdentity:_mediaPlayer.media.url];
     _currentPlaybackRate = playbackRate;
     if (!_temporarilyFastForwarding)
         [_mediaPlayer setRate:playbackRate];
@@ -570,6 +577,9 @@ static NSString *const VLCVideoPlaybackRatesKey = @"VideoPlaybackRates";
     if (currentState == VLCMediaPlayerStatePaused || currentState == VLCMediaPlayerStateStopped ||
         currentState == VLCMediaPlayerStateEnded || currentState == VLCMediaPlayerStateError)
         [self endTemporaryFastForward];
+
+    if (currentState == VLCMediaPlayerStateBuffering || currentState == VLCMediaPlayerStatePlaying)
+        [self updateMediaIdentity:_mediaPlayer.media.url];
 
     if (currentState == VLCMediaPlayerStateBuffering) {
         /* attach delegate */
@@ -777,7 +787,8 @@ static NSString *const VLCEqualizerProfilesKey = @"EqualizerProfiles";
     _equalizerPreset = preset == NSNotFound || preset < self.builtInEqualizerProfileCount ? preset : 0;
     NSString *identifier = state[@"id"];
     _customEqualizerID = [identifier isKindOfClass:[NSString class]] && identifier.length ? identifier : nil;
-    [_mediaPlayer resetEqualizerFromProfile:_equalizerPreset == NSNotFound ? 0 : (unsigned)_equalizerPreset];
+    if (self.builtInEqualizerProfileCount)
+        [_mediaPlayer resetEqualizerFromProfile:_equalizerPreset == NSNotFound ? 0 : (unsigned)_equalizerPreset];
     NSArray *bands = state[@"bands"];
     BOOL valid = [bands isKindOfClass:[NSArray class]] && bands.count == 10 &&
         [state[@"preamp"] isKindOfClass:[NSNumber class]];
@@ -832,15 +843,17 @@ static NSString *const VLCEqualizerProfilesKey = @"EqualizerProfiles";
         if (i != index && [profiles[i][@"name"] caseInsensitiveCompare:name] == NSOrderedSame)
             return NO;
 
-    if (index == profiles.count) {
+    BOOL saving = index == profiles.count;
+    if (saving) {
         _customEqualizerID = [[NSUUID UUID] UUIDString];
         [profiles addObject:self.equalizerState];
-        [self saveEqualizerState];
     }
     NSMutableDictionary *profile = [profiles[index] mutableCopy];
     profile[@"name"] = name;
     profiles[index] = profile;
     [[NSUserDefaults standardUserDefaults] setObject:profiles forKey:VLCEqualizerProfilesKey];
+    if (saving)
+        [self saveEqualizerState];
     return YES;
 }
 
