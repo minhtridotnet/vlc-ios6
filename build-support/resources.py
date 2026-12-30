@@ -9,7 +9,7 @@ import subprocess
 resources = Path("Resources")
 output = Path("External/Resources")
 assets = Path("vlc-ios/Images.xcassets")
-library = Path("ImportedSources/MediaLibraryKit")
+library = Path("External/Models")
 compiled = os.environ.get("VLC6_COMPILED_RESOURCES")
 
 

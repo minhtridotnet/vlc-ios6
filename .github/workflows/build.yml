@@ -21,24 +21,8 @@ jobs:
           persist-credentials: false
 
       - name: Install Theos and build tools
-        env:
-          HOMEBREW_NO_AUTO_UPDATE: "1"
-          HOMEBREW_NO_INSTALL_CLEANUP: "1"
-          HOMEBREW_NO_INSTALLED_DEPENDENTS_CHECK: "1"
         run: |
           set -euo pipefail
-          for pkg in ldid dpkg fakeroot; do
-            if ! command -v "$pkg" >/dev/null; then
-              brew install "$pkg" || brew link --overwrite "$pkg" || true
-            fi
-          done
-          for tool in ldid dpkg dpkg-deb fakeroot; do
-            if ! command -v "$tool" >/dev/null; then
-              echo "::error::Required tool $tool is missing after Homebrew setup."
-              exit 1
-            fi
-          done
-
           THEOS="$RUNNER_TEMP/theos"
           echo "THEOS=$THEOS" >> "$GITHUB_ENV"
           revision=5280bd038207e14f8bd76f5417aa2fe641c03228
@@ -49,6 +33,15 @@ jobs:
           git -C "$THEOS" checkout --detach "$revision"
           git -C "$THEOS" submodule update --init --recursive --depth 1
           mkdir -p "$THEOS/sdks"
+          test -x "$THEOS/bin/dm.pl"
+          if ! command -v ldid >/dev/null && [[ ! -x "$THEOS/bin/ldid" ]]; then
+            # Theos uses ldid for ad-hoc signing. Use the published macOS binary.
+            asset="ldid_macosx_$(uname -m)"
+            curl --fail --silent --show-error --location --retry 3 \
+              "https://github.com/ProcursusTeam/ldid/releases/download/v2.1.5-procursus7/$asset" \
+              --output "$THEOS/bin/ldid"
+            chmod +x "$THEOS/bin/ldid"
+          fi
           echo "$THEOS/bin" >> "$GITHUB_PATH"
 
       - name: Select a toolchain with the classic armv7 linker
@@ -65,6 +58,7 @@ jobs:
           exit 1
 
       - name: Install the iOS SDK
+        id: sdk
         env:
           IOS84_SDK_URL: ${{ secrets.IOS84_SDK_URL }}
           IOS84_SDK_BASE64: ${{ secrets.IOS84_SDK_BASE64 }}
@@ -82,11 +76,26 @@ jobs:
             sdk=$(find "$RUNNER_TEMP/ios84" -type d -name iPhoneOS8.4.sdk -print -quit)
             test -n "$sdk"
             mv "$sdk" "$THEOS/sdks/iPhoneOS8.4.sdk"
+            echo "version=8.4" >> "$GITHUB_OUTPUT"
           else
             git clone --depth 1 --filter=blob:none --sparse https://github.com/theos/sdks.git "$RUNNER_TEMP/sdks"
             git -C "$RUNNER_TEMP/sdks" sparse-checkout set iPhoneOS9.3.sdk
             mv "$RUNNER_TEMP/sdks/iPhoneOS9.3.sdk" "$THEOS/sdks/"
+            echo "version=9.3" >> "$GITHUB_OUTPUT"
           fi
+
+      - name: Check out pinned VLCKit sources for the cache key
+        run: python3 build-support/dependencies.py --checkout-vlckit
+
+      - name: Cache armv7 libraries and model inputs
+        uses: actions/cache@v4
+        with:
+          path: |
+            External/lib
+            External/include
+            External/Models
+            ImportedSources/VLCKit/MobileVLCKit.framework
+          key: vlc6-armv7-${{ runner.os }}-${{ runner.arch }}-sdk${{ steps.sdk.outputs.version }}-${{ hashFiles('build-support/**', 'ImportedSources/VLCKit/**', '!ImportedSources/VLCKit/.git/**', '.github/workflows/build.yml') }}
 
       - name: Build the Debian package
         run: make -j"$(sysctl -n hw.ncpu)" package
@@ -98,12 +107,12 @@ jobs:
           packages=(packages/*.deb)
           test "${#packages[@]}" -eq 1
           deb="${packages[0]}"
-          test "$(dpkg-deb -f "$deb" Package)" = com.minhtridotnet.vlc-ios6
-          test "$(dpkg-deb -f "$deb" Architecture)" = iphoneos-arm
-          ar -t "$deb" | grep -Fx data.tar.gz
-          ar -t "$deb" | grep -Fx control.tar.gz
-          dpkg-deb -x "$deb" "$RUNNER_TEMP/package"
-          dpkg-deb -e "$deb" "$RUNNER_TEMP/control"
+          mkdir -p "$RUNNER_TEMP/control" "$RUNNER_TEMP/package"
+          ar -p "$deb" control.tar.gz | tar -xzf - -C "$RUNNER_TEMP/control"
+          ar -p "$deb" data.tar.gz | tar -xzf - -C "$RUNNER_TEMP/package"
+          control="$RUNNER_TEMP/control/control"
+          grep -Fx 'Package: com.minhtridotnet.vlc-ios6' "$control"
+          grep -Fx 'Architecture: iphoneos-arm' "$control"
           test -x "$RUNNER_TEMP/control/postinst"
           test -x "$RUNNER_TEMP/package/Applications/VLC6.app/VLC6"
 
@@ -120,7 +129,7 @@ jobs:
           test "$(plutil -extract CFBundleIdentifier raw "$app/Info.plist")" = com.minhtridotnet.vlc-ios6
           test -e "$app/AppIcon72x72.png"
           version=$(plutil -extract CFBundleShortVersionString raw "$app/Info.plist")
-          test "$(dpkg-deb -f "$deb" Version)" = "$version"
+          grep -Fx "Version: $version" "$control"
           if [[ "$GITHUB_REF_TYPE" == tag ]]; then
             test "$GITHUB_REF_NAME" = "v$version"
           fi

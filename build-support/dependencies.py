@@ -14,6 +14,9 @@ SOURCE = ROOT / "ImportedSources"
 EXTERNAL = ROOT / "External"
 INCLUDE = EXTERNAL / "include"
 LIB = EXTERNAL / "lib"
+MODELS = EXTERNAL / "Models"
+MODEL_NAMES = ("MediaLibrary.xcdatamodeld", "MappingModel_2_5_to_2_6.xcmappingmodel")
+ARCHIVES = ("libMobileVLCKit.a", "libMediaLibraryKit.a", "libVLCDependencies.a")
 PODS = {
     "OBSlider": "1.1.0",
     "GHSidebarNav": "1.0.0",
@@ -31,7 +34,7 @@ def run(*args, cwd=ROOT, **kwargs):
 def checkout(name, url, revision):
     directory = SOURCE / name
     if not directory.exists():
-        run("git", "clone", "--no-checkout", url, directory)
+        run("git", "clone", "--filter=blob:none", "--no-checkout", url, directory)
         run("git", "checkout", "--detach", revision, cwd=directory)
         run("git", "submodule", "update", "--init", "--recursive", cwd=directory)
     head = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=directory, text=True).strip()
@@ -40,6 +43,11 @@ def checkout(name, url, revision):
     if head != expected:
         raise SystemExit(f"{name} must be checked out at {revision}")
     return directory
+
+
+def checkout_vlckit():
+    SOURCE.mkdir(parents=True, exist_ok=True)
+    return checkout("VLCKit", os.getenv("VLCKIT_URL", "https://github.com/videolan/vlckit.git"), "60f6062d")
 
 
 def pod(name, version):
@@ -121,6 +129,22 @@ def write_inputs(name, sources, flags):
     return f"lib{name}_FILES = {' '.join(paths)}\nlib{name}_CFLAGS = {flags}\n"
 
 
+def cache_ready(stamp, build_id):
+    if not stamp.is_file() or stamp.read_text() != build_id:
+        return False
+    if not all((LIB / name).is_file() for name in ARCHIVES):
+        return False
+    if not all((MODELS / name).is_dir() for name in MODEL_NAMES):
+        return False
+    if not all((INCLUDE / name / (name + ".h")).is_file() for name in ("MobileVLCKit", "MediaLibraryKit")):
+        return False
+    flags = LIB / "vlc-link.flags"
+    if not flags.is_file():
+        return False
+    files = flags.read_text().splitlines()
+    return bool(files) and all((ROOT / line.strip('"')).is_file() for line in files)
+
+
 def build(target):
     sdk = target.split(":")[2]
     sdkroot = Path(os.environ["THEOS"]) / "sdks" / f"iPhoneOS{sdk}.sdk"
@@ -131,16 +155,15 @@ def build(target):
     for path in (Path(__file__), Path("build-support/libraries.mk"), Path("build-support/libvlc.py")):
         revision.update(path.read_bytes())
     build_id = target + ":" + revision.hexdigest()
-    if stamp.exists() and stamp.read_text() == build_id and all(
-            (LIB / name).is_file() for name in ("libMobileVLCKit.a", "libMediaLibraryKit.a",
-                                                 "libVLCDependencies.a", "vlc-link.flags")):
+    if cache_ready(stamp, build_id):
+        print(f"Using cached armv7 libraries for {target}", flush=True)
         return
     stamp.unlink(missing_ok=True)
     for folder in (SOURCE, INCLUDE, LIB):
         folder.mkdir(parents=True, exist_ok=True)
     if not (EXTERNAL / "src").exists():
         (EXTERNAL / "src").symlink_to(SOURCE, target_is_directory=True)
-    kit = checkout("VLCKit", os.getenv("VLCKIT_URL", "https://github.com/videolan/vlckit.git"), "60f6062d")
+    kit = checkout_vlckit()
     library = checkout("MediaLibraryKit", os.getenv("MEDIALIBRARYKIT_URL",
                        "https://code.videolan.org/videolan/MediaLibraryKit.git"), "1a308536")
     http = checkout("CocoaHTTPServer", "https://github.com/fkuehne/CocoaHTTPServer.git",
@@ -148,6 +171,8 @@ def build(target):
     dependencies = [pod(name, version) for name, version in PODS.items()]
     run(sys.executable, "build-support/libvlc.py", kit, sdkroot, LIB)
 
+    for name in MODEL_NAMES:
+        shutil.copytree(library / name, MODELS / name, dirs_exist_ok=True)
     stage_headers(kit, "MobileVLCKit")
     stage_headers(library, "MediaLibraryKit")
     for folder in dependencies + [http]:
@@ -176,12 +201,17 @@ def build(target):
            if not key.startswith(("THEOS_", "_THEOS_", "MAKE"))}
     run("make", "-f", "../build-support/libraries.mk", "all", "TARGET=" + target, "ARCHS=armv7",
         "FINALPACKAGE=1", cwd=EXTERNAL, env=env)
-    for name in ("libMobileVLCKit.a", "libMediaLibraryKit.a", "libVLCDependencies.a"):
+    for name in ARCHIVES:
         archive = next((EXTERNAL / ".theos/obj").rglob(name))
         run("lipo", "-verify_arch", "armv7", archive)
         shutil.copy2(archive, LIB / name)
     stamp.write_text(build_id)
+    if not cache_ready(stamp, build_id):
+        raise SystemExit("Incomplete armv7 library or resource inputs")
 
 
 if __name__ == "__main__":
-    build(sys.argv[1])
+    if sys.argv[1] == "--checkout-vlckit":
+        checkout_vlckit()
+    else:
+        build(sys.argv[1])
