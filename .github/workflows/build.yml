@@ -12,7 +12,7 @@ permissions:
 
 jobs:
   build:
-    runs-on: macos-latest
+    runs-on: ${{ vars.VLC6_RUNNER || 'macos-latest' }}
     env:
       FINALPACKAGE: "1"
     steps:
