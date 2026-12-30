@@ -21,18 +21,33 @@ jobs:
           persist-credentials: false
 
       - name: Install Theos and build tools
+        env:
+          HOMEBREW_NO_AUTO_UPDATE: "1"
+          HOMEBREW_NO_INSTALL_CLEANUP: "1"
+          HOMEBREW_NO_INSTALLED_DEPENDENTS_CHECK: "1"
         run: |
           set -euo pipefail
-          brew install ldid dpkg fakeroot autoconf automake libtool pkg-config gettext \
-            bison flex yasm nasm cmake autoconf-archive
-          for formula in bison flex gettext libtool; do
-            echo "$(brew --prefix "$formula")/bin" >> "$GITHUB_PATH"
+          for pkg in ldid dpkg fakeroot; do
+            if ! command -v "$pkg" >/dev/null; then
+              brew install "$pkg" || brew link --overwrite "$pkg" || true
+            fi
           done
+          for tool in ldid dpkg dpkg-deb fakeroot; do
+            if ! command -v "$tool" >/dev/null; then
+              echo "::error::Required tool $tool is missing after Homebrew setup."
+              exit 1
+            fi
+          done
+
           THEOS="$RUNNER_TEMP/theos"
           echo "THEOS=$THEOS" >> "$GITHUB_ENV"
-          git clone https://github.com/theos/theos.git "$THEOS"
-          git -C "$THEOS" checkout --detach 5280bd038207e14f8bd76f5417aa2fe641c03228
-          git -C "$THEOS" submodule update --init --recursive
+          revision=5280bd038207e14f8bd76f5417aa2fe641c03228
+          git clone --depth 1 https://github.com/theos/theos.git "$THEOS"
+          if [[ "$(git -C "$THEOS" rev-parse HEAD)" != "$revision" ]]; then
+            git -C "$THEOS" fetch --depth 1 origin "$revision"
+          fi
+          git -C "$THEOS" checkout --detach "$revision"
+          git -C "$THEOS" submodule update --init --recursive --depth 1
           mkdir -p "$THEOS/sdks"
           echo "$THEOS/bin" >> "$GITHUB_PATH"
 
@@ -74,7 +89,7 @@ jobs:
           fi
 
       - name: Build the Debian package
-        run: make package
+        run: make -j"$(sysctl -n hw.ncpu)" package
 
       - name: Verify the package and create the unsigned IPA
         run: |
