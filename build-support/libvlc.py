@@ -12,6 +12,33 @@ VLC_BRANCH = "master"
 CONTRIB_MIRROR = "https://download.videolan.org/pub/contrib"
 
 
+def fail_fast(script):
+    # Preserve the shebang and enable errexit before any commands.
+    lines = script.splitlines(keepends=True)
+    start = 1 if script.startswith("#!") else 0
+    if lines[start:start + 1] != ["set -e\n"]:
+        lines.insert(start, "set -e\n")
+    # Bash exempts the left hand side of && from errexit.
+    return re.sub(r"(?m)^([ \t]*)make[ \t]+&&[ \t]+make\b", r"\1make\n\1make", "".join(lines))
+
+
+def adapt_ios_script(script):
+    script = fail_fast(enable_decoders(script))
+    # The checkout persists across local builds. Apply the host setup only once.
+    if 'export PATH="$PATH:$VLC6_HOST_PATH"' in script:
+        return script
+    # VLC's fixed PATH omits Homebrew on Apple Silicon and unlinked formulae.
+    script = re.sub(r"(?m)^([ \t]*(?:export[ \t]+)?PATH=.*)$",
+                    r'\1\nexport PATH="$PATH:$VLC6_HOST_PATH"', script)
+    # Keep the iPhoneOS sysroot out of the native tools build, then restore
+    # the environment for contribs by leaving the subshell.
+    return re.sub(
+        r"""(?m)^([ \t]*(?:spushd|pushd)[ \t]+[^\n]*extras/tools/?['"]?[ \t]*\n)"""
+        r"((?:[^\n]*\n)*?)(^[ \t]*(?:spopd|popd)[ \t]*(?:#.*)?$)",
+        r"\1(\n    unset SDKROOT IPHONEOS_DEPLOYMENT_TARGET ARCHS\n    set -e\n\2)\n\3",
+        script)
+
+
 def enable_decoders(script):
     for codec in ("a52", "avcodec", "ffmpeg"):
         script = script.replace("--disable-" + codec, "--enable-" + codec)
@@ -61,7 +88,7 @@ def prepare_vlc(kit):
     ios = vlc / "extras/package/ios/build.sh"
     if not ios.is_file():
         raise SystemExit(f"Missing VLC iOS build script: {ios}")
-    ios.write_text(enable_decoders(ios.read_text()))
+    ios.write_text(adapt_ios_script(ios.read_text()))
 
 
 def adapt_script(kit, sdk):
@@ -101,7 +128,7 @@ def adapt_script(kit, sdk):
     script = re.sub(r'(?m)^([ \t]*(?:spushd|pushd|cd)[ \t]+)MobileVLCKit/ImportedSources/vlc(?=/|[ \t]|$)',
                     r'\1"$VLC_DIR"', script)
     path = kit / "build-armv7.sh"
-    path.write_text(script)
+    path.write_text(fail_fast(script))
     return path
 
 
@@ -178,9 +205,9 @@ def main():
     prepare_vlc(kit)
     script = adapt_script(kit, sdk)
     env = os.environ.copy()
-    env.update(SDKROOT=str(sdk), IPHONEOS_DEPLOYMENT_TARGET="6.1", ARCHS="armv7",
+    env.update(VLC6_HOST_PATH=env["PATH"], SDKROOT=str(sdk), IPHONEOS_DEPLOYMENT_TARGET="6.1", ARCHS="armv7",
                CFLAGS="-Wno-error=implicit-function-declaration -Wno-error=incompatible-pointer-types")
-    arguments = ["bash", script, "-n", "-k", sdk.stem.removeprefix("iPhoneOS")]
+    arguments = ["bash", "-e", script, "-n", "-k", sdk.stem.removeprefix("iPhoneOS")]
     if re.search(r"\ba\)\s*", script.read_text()):
         arguments.extend(["-a", "armv7"])
     subprocess.run(arguments, cwd=kit, env=env, check=True)

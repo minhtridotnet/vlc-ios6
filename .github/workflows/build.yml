@@ -21,8 +21,28 @@ jobs:
           persist-credentials: false
 
       - name: Install Theos and build tools
+        env:
+          HOMEBREW_NO_AUTO_UPDATE: "1"
+          HOMEBREW_NO_INSTALL_CLEANUP: "1"
+          HOMEBREW_NO_INSTALLED_DEPENDENTS_CHECK: "1"
         run: |
           set -euo pipefail
+          for tool in pkg-config cmake automake autoconf glibtool; do
+            formula="$tool"
+            if [[ "$tool" == glibtool ]]; then
+              formula=libtool
+            fi
+            if ! command -v "$tool" >/dev/null; then
+              brew install "$formula" || true
+              # A link warning can leave the executable available under opt/.
+              bindir="$(brew --prefix "$formula")/bin"
+              export PATH="$bindir:$PATH"
+              echo "$bindir" >> "$GITHUB_PATH"
+            fi
+            command -v "$tool"
+          done
+          pkg-config --version
+
           THEOS="$RUNNER_TEMP/theos"
           echo "THEOS=$THEOS" >> "$GITHUB_ENV"
           revision=5280bd038207e14f8bd76f5417aa2fe641c03228
