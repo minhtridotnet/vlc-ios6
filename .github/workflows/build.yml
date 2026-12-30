@@ -43,6 +43,12 @@ jobs:
           done
           pkg-config --version
 
+          brew install make || true
+          make_bin="$(brew --prefix make)/libexec/gnubin"
+          echo "$make_bin" >> "$GITHUB_PATH"
+          export PATH="$make_bin:$PATH"
+          make --version | sed -n '1p' | grep -E '^GNU Make 4[.]'
+
           THEOS="$RUNNER_TEMP/theos"
           echo "THEOS=$THEOS" >> "$GITHUB_ENV"
           revision=5280bd038207e14f8bd76f5417aa2fe641c03228

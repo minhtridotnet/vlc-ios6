@@ -25,11 +25,13 @@ def fail_fast(script):
 def adapt_ios_script(script):
     script = fail_fast(enable_decoders(script))
     # The checkout persists across local builds. Apply the host setup only once.
-    if 'export PATH="$PATH:$VLC6_HOST_PATH"' in script:
+    host_path = 'export PATH="$VLC6_MAKE_BIN:$PATH:$VLC6_HOST_PATH"'
+    if host_path in script:
         return script
+    script = script.replace('export PATH="$PATH:$VLC6_HOST_PATH"\n', '')
     # VLC's fixed PATH omits Homebrew on Apple Silicon and unlinked formulae.
     script = re.sub(r"(?m)^([ \t]*(?:export[ \t]+)?PATH=.*)$",
-                    r'\1\nexport PATH="$PATH:$VLC6_HOST_PATH"', script)
+                    lambda match: match[0] + "\n" + host_path, script)
     # Keep the iPhoneOS sysroot out of the native tools build, then restore
     # the environment for contribs by leaving the subshell.
     return re.sub(
@@ -68,6 +70,23 @@ download = $(if $(filter http://%,$(1)),$(call vlc6_download,{CONTRIB_MIRROR}/$(
             path.write_text(data)
 
 
+def fix_libtool_timestamps(vlc):
+    # Refresh distributed Autotools outputs after VLC unpacks and patches
+    # libtool, before configure notices stale inputs and invokes aclocal-1.11.
+    path = vlc / "extras/tools/tools.mak"
+    recipe = (
+        "\tfind libtool \\( -name aclocal.m4 -o -name configure -o -name config-h.in "
+        "-o -name config.h.in -o -name Makefile.in \\) -exec touch {} +\n"
+    )
+    data = path.read_text()
+    if recipe in data:
+        return
+    target = re.search(r"(?m)^\.libtool[ \t]*:[^\n]*\n", data)
+    if not target:
+        raise SystemExit(f"Missing .libtool target in {path}")
+    path.write_text(data[:target.end()] + recipe + data[target.end():])
+
+
 def prepare_vlc(kit):
     # Run the wrapper with -n so its legacy branch reset and patch queue
     # cannot replace the mirror checkout with an older VLC snapshot.
@@ -85,6 +104,7 @@ def prepare_vlc(kit):
         raise SystemExit(f"{vlc} must be checked out at origin/{VLC_BRANCH}")
     print(f"Building VLC 2.2 from {VLC_URL} ({VLC_BRANCH} at {head})", flush=True)
     use_contrib_mirror(vlc)
+    fix_libtool_timestamps(vlc)
     ios = vlc / "extras/package/ios/build.sh"
     if not ios.is_file():
         raise SystemExit(f"Missing VLC iOS build script: {ios}")
@@ -113,6 +133,10 @@ def adapt_script(kit, sdk):
     script = script.replace("-fembed-bitcode", "")
     if re.search(r"(?m)^\s*xcodebuild\b", script):
         raise SystemExit("Unexpected VLCKit build script. Check the pinned revision.")
+    # Older wrappers chain device builds with &&. A failed armv7 build can
+    # otherwise be ignored by set -e and followed by a success message.
+    script = re.sub(r"(?m)^([ \t]*\./build\.sh[ \t]+-a[ \t]+armv7\b[^\n&]*)(?:[ \t]*&&[^\n]*)?$",
+                    r"\1 || exit $?", script)
     # The upstream wrapper can change directories before entering the iOS build.
     lines = script.splitlines(keepends=True)
     lines.insert(1 if script.startswith("#!") else 0,
@@ -205,7 +229,8 @@ def main():
     prepare_vlc(kit)
     script = adapt_script(kit, sdk)
     env = os.environ.copy()
-    env.update(VLC6_HOST_PATH=env["PATH"], SDKROOT=str(sdk), IPHONEOS_DEPLOYMENT_TARGET="6.1", ARCHS="armv7",
+    env.update(VLC6_HOST_PATH=env["PATH"], VLC6_MAKE_BIN=str(Path(shutil.which("make")).parent),
+               SDKROOT=str(sdk), IPHONEOS_DEPLOYMENT_TARGET="6.1", ARCHS="armv7",
                CFLAGS="-Wno-error=implicit-function-declaration -Wno-error=incompatible-pointer-types")
     arguments = ["bash", "-e", script, "-n", "-k", sdk.stem.removeprefix("iPhoneOS")]
     if re.search(r"\ba\)\s*", script.read_text()):
