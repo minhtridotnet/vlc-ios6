@@ -95,7 +95,7 @@
         case 4:
             returnedVC = [[VLCFirstStepsThirdPageViewController alloc] initWithNibName:nil bundle:nil];
             break;
-        case 4:
+        case 5:
             returnedVC = [[VLCFirstStepsFifthPageViewController alloc] initWithNibName:nil bundle:nil];
             break;
 
