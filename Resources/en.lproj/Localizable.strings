@@ -252,3 +252,4 @@
 "LONGPRESS_TO_STOP"="Long-press to stop playback.";
 "SAVE_EQ_PROFILE"="Save Equalizer Profile";
 "EQ_NAME_ERROR"="Enter a unique profile name.";
+"SET_SLEEP_TIMER"="Set Timer";

@@ -203,8 +203,6 @@ typedef NS_ENUM(NSInteger, VLCPanType) {
     _sleepTimerButton.accessibilityLabel = NSLocalizedString(@"BUTTON_SLEEP_TIMER", nil);
     _sleepTimerButton.isAccessibilityElement = YES;
     [_sleepTimerButton setTitle:NSLocalizedString(@"BUTTON_SLEEP_TIMER", nil) forState:UIControlStateNormal];
-    if (!SYSTEM_RUNS_IOS7_OR_LATER)
-        _sleepTimerButton.hidden = YES;
 
     _multiSelectionView = [[VLCMultiSelectionMenuView alloc] init];
     _multiSelectionView.delegate = self;
@@ -392,48 +390,31 @@ typedef NS_ENUM(NSInteger, VLCPanType) {
     _equalizerView.hidden = YES;
     [self.view addSubview:_equalizerView];
 
-    /* add sleep timer UI, requires iOS 7 or later */
-    if (SYSTEM_RUNS_IOS7_OR_LATER) {
-        _sleepTimerContainer = [[VLCFrostedGlasView alloc] initWithFrame:CGRectMake(0., 0., 300., 162.)];
-        _sleepTimerContainer.center = self.view.center;
-        _sleepTimerContainer.autoresizingMask = UIViewAutoresizingFlexibleRightMargin | UIViewAutoresizingFlexibleLeftMargin | UIViewAutoresizingFlexibleBottomMargin | UIViewAutoresizingFlexibleTopMargin;
+    _sleepTimerContainer = [[UIView alloc] initWithFrame:CGRectMake(0, 0, 320, 260)];
+    _sleepTimerContainer.center = self.view.center;
+    _sleepTimerContainer.autoresizingMask = UIViewAutoresizingFlexibleRightMargin | UIViewAutoresizingFlexibleLeftMargin |
+        UIViewAutoresizingFlexibleBottomMargin | UIViewAutoresizingFlexibleTopMargin;
+    _sleepTimerContainer.backgroundColor = [UIColor whiteColor];
+    _sleepTimerContainer.hidden = YES;
 
-        _sleepTimeDatePicker = [[UIDatePicker alloc] init];
-        if ([[UIDevice currentDevice] speedCategory] >= 3) {
-            _sleepTimeDatePicker.opaque = NO;
-            _sleepTimeDatePicker.backgroundColor = [UIColor clearColor];
-        } else
-            _sleepTimeDatePicker.backgroundColor = [UIColor blackColor];
-        _sleepTimeDatePicker.tintColor = [UIColor VLCLightTextColor];
-        _sleepTimeDatePicker.frame = CGRectMake(0., 0., 300., 162.);
-        _sleepTimeDatePicker.autoresizingMask = UIViewAutoresizingFlexibleRightMargin | UIViewAutoresizingFlexibleLeftMargin | UIViewAutoresizingFlexibleBottomMargin | UIViewAutoresizingFlexibleTopMargin;
-        [_sleepTimerContainer addSubview:_sleepTimeDatePicker];
+    _sleepTimeDatePicker = [[UIDatePicker alloc] initWithFrame:CGRectMake(0, 0, 320, 216)];
+    _sleepTimeDatePicker.datePickerMode = UIDatePickerModeCountDownTimer;
+    _sleepTimeDatePicker.minuteInterval = 1;
+    _sleepTimeDatePicker.countDownDuration = 1200.;
+    [_sleepTimerContainer addSubview:_sleepTimeDatePicker];
 
-        /* adapt the date picker style to suit our needs */
-        [_sleepTimeDatePicker setValue:[UIColor whiteColor] forKeyPath:@"textColor"];
-        SEL selector = NSSelectorFromString(@"setHighlightsToday:");
-        NSInvocation *invocation = [NSInvocation invocationWithMethodSignature:[UIDatePicker instanceMethodSignatureForSelector:selector]];
-        BOOL no = NO;
-        [invocation setSelector:selector];
-        [invocation setArgument:&no atIndex:2];
-        [invocation invokeWithTarget:_sleepTimeDatePicker];
+    UIButton *cancel = [UIButton buttonWithType:UIButtonTypeRoundedRect];
+    cancel.frame = CGRectMake(8, 216, 148, 40);
+    [cancel setTitle:NSLocalizedString(@"BUTTON_CANCEL", nil) forState:UIControlStateNormal];
+    [cancel addTarget:self action:@selector(cancelSleepTimer) forControlEvents:UIControlEventTouchUpInside];
+    [_sleepTimerContainer addSubview:cancel];
 
-        if (_sleepTimerContainer.subviews.count > 0) {
-            NSArray *subviewsOfSubview = [_sleepTimeDatePicker.subviews[0] subviews];
-            NSUInteger subviewCount = subviewsOfSubview.count;
-            for (NSUInteger x = 0; x < subviewCount; x++) {
-                if ([subviewsOfSubview[x] isKindOfClass:[UILabel class]])
-                    [subviewsOfSubview[x] setTextColor:[UIColor VLCLightTextColor]];
-            }
-        }
-        _sleepTimeDatePicker.datePickerMode = UIDatePickerModeCountDownTimer;
-        _sleepTimeDatePicker.minuteInterval = 1;
-        _sleepTimeDatePicker.minimumDate = [NSDate date];
-        _sleepTimeDatePicker.countDownDuration = 1200.;
-        [_sleepTimeDatePicker addTarget:self action:@selector(sleepTimerAction:) forControlEvents:UIControlEventValueChanged];
-
-        [self.view addSubview:_sleepTimerContainer];
-    }
+    UIButton *set = [UIButton buttonWithType:UIButtonTypeRoundedRect];
+    set.frame = CGRectMake(164, 216, 148, 40);
+    [set setTitle:NSLocalizedString(@"SET_SLEEP_TIMER", nil) forState:UIControlStateNormal];
+    [set addTarget:self action:@selector(sleepTimerAction:) forControlEvents:UIControlEventTouchUpInside];
+    [_sleepTimerContainer addSubview:set];
+    [self.view addSubview:_sleepTimerContainer];
 
     [[NSNotificationCenter defaultCenter] addObserver:self selector:@selector(playbackDidStop:) name:VLCPlaybackControllerPlaybackDidStop object:nil];
 }
@@ -475,6 +456,7 @@ typedef NS_ENUM(NSInteger, VLCPanType) {
 {
     [super viewDidAppear:animated];
     _viewAppeared = YES;
+    [self updateSleepTimerButton];
 
     VLCPlaybackController *vpc = self.playbackController;
     [vpc recoverDisplayedMetadata];
@@ -530,6 +512,9 @@ typedef NS_ENUM(NSInteger, VLCPanType) {
     }
 
     [self endVideoHold];
+    [_sleepCountDownTimer invalidate];
+    _sleepCountDownTimer = nil;
+    _sleepTimerContainer.hidden = YES;
     _viewAppeared = NO;
     if (_idleTimer) {
         [_idleTimer invalidate];
@@ -713,6 +698,8 @@ typedef NS_ENUM(NSInteger, VLCPanType) {
 
 - (void)_resetIdleTimer
 {
+    if (_sleepTimerContainer && !_sleepTimerContainer.hidden)
+        return;
     if (!_idleTimer)
         _idleTimer = [NSTimer scheduledTimerWithTimeInterval:4.
                                                       target:self
@@ -882,13 +869,18 @@ typedef NS_ENUM(NSInteger, VLCPanType) {
     NSMutableString *title = [NSMutableString stringWithString:NSLocalizedString(@"BUTTON_SLEEP_TIMER", nil)];
     VLCPlaybackController *vpc = [VLCPlaybackController sharedInstance];
     if (vpc.sleepTimer != nil && vpc.sleepTimer.valid) {
-        int remainSeconds = (int)[vpc.sleepTimer.fireDate timeIntervalSinceNow];
+        if (!_sleepCountDownTimer.valid)
+            _sleepCountDownTimer = [NSTimer scheduledTimerWithTimeInterval:1 target:self
+                                                                  selector:@selector(updateSleepTimerButton)
+                                                                  userInfo:nil repeats:YES];
+        int remainSeconds = MAX(0, (int)ceil([vpc.sleepTimer.fireDate timeIntervalSinceNow]));
         int hour = remainSeconds / 3600;
         int minute = (remainSeconds - hour * 3600) / 60;
         int second = remainSeconds % 60;
         [title appendFormat:@"  %02d:%02d:%02d", hour, minute, second];
     } else {
         [_sleepCountDownTimer invalidate];
+        _sleepCountDownTimer = nil;
     }
 
     [_sleepTimerButton setTitle:title forState:UIControlStateNormal];
@@ -1096,22 +1088,30 @@ currentMediaHasTrackToChooseFrom:(BOOL)currentMediaHasTrackToChooseFrom
     }
 
     self.videoFilterView.hidden = _videoFiltersHidden = YES;
+    [_idleTimer invalidate];
+    _idleTimer = nil;
+    [self.view bringSubviewToFront:_sleepTimerContainer];
     _sleepTimerContainer.alpha = 1.;
     _sleepTimerContainer.hidden = NO;
 }
 
 - (IBAction)sleepTimerAction:(id)sender
 {
-    VLCPlaybackController *vpc = [VLCPlaybackController sharedInstance];
-    [vpc scheduleSleepTimerWithInterval:_sleepTimeDatePicker.countDownDuration];
+    [self.playbackController scheduleSleepTimerWithInterval:_sleepTimeDatePicker.countDownDuration];
+    [self dismissSleepTimer];
+}
 
-    if (_sleepCountDownTimer == nil || _sleepCountDownTimer.valid == NO) {
-        _sleepCountDownTimer = [NSTimer scheduledTimerWithTimeInterval:1
-                                                                   target:self
-                                                                 selector:@selector(updateSleepTimerButton)
-                                                                 userInfo:nil
-                                                                  repeats:YES];
-    }
+- (void)cancelSleepTimer
+{
+    [self.playbackController scheduleSleepTimerWithInterval:0];
+    [self dismissSleepTimer];
+}
+
+- (void)dismissSleepTimer
+{
+    _sleepTimerContainer.hidden = YES;
+    [self updateSleepTimerButton];
+    [self _resetIdleTimer];
 }
 
 - (void)moreActions:(id)sender

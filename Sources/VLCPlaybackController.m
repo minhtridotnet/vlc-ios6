@@ -270,6 +270,7 @@ NSString *const VLCPlaybackControllerPlaybackDidFail = @"VLCPlaybackControllerPl
 
 - (void)stopPlayback
 {
+    [self scheduleSleepTimerWithInterval:0];
     [self endTemporaryFastForward];
     _rateMediaURL = nil;
     _rateStorageKey = nil;
@@ -1116,7 +1117,15 @@ static NSString *const VLCEqualizerProfilesKey = @"EqualizerProfiles";
         [_sleepTimer invalidate];
         _sleepTimer = nil;
     }
-    _sleepTimer = [NSTimer scheduledTimerWithTimeInterval:timeInterval target:self selector:@selector(stopPlayback) userInfo:nil repeats:NO];
+    if (timeInterval > 0 && _activeSession)
+        _sleepTimer = [NSTimer scheduledTimerWithTimeInterval:timeInterval target:self
+                                                    selector:@selector(sleepTimerExpired:) userInfo:nil repeats:NO];
+}
+
+- (void)sleepTimerExpired:(NSTimer *)timer
+{
+    if (timer == _sleepTimer)
+        [self stopPlayback];
 }
 
 #pragma mark - remote events
