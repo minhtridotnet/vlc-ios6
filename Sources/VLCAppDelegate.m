@@ -26,21 +26,13 @@
 #import "VLCHTTPUploaderController.h"
 #import "VLCMenuTableViewController.h"
 #import "VLCMigrationViewController.h"
-#import <BoxSDK/BoxSDK.h>
-#import "VLCNotificationRelay.h"
 #import "VLCPlaybackController.h"
 #import "VLCNavigationController.h"
-#import "VLCWatchMessage.h"
 #import "VLCPlaybackController+MediaLibrary.h"
 #import "VLCPlayerDisplayController.h"
 #import <MediaPlayer/MediaPlayer.h>
-#import <DropboxSDK/DropboxSDK.h>
-#import <HockeySDK/HockeySDK.h>
 
-NSString *const VLCDropboxSessionWasAuthorized = @"VLCDropboxSessionWasAuthorized";
 NSString *const VLCPasscodeValidated = @"VLCPasscodeValidated";
-
-#define BETA_DISTRIBUTION 1
 
 @interface VLCAppDelegate () <PAPasscodeViewControllerDelegate, VLCMediaFileDiscovererDelegate> {
     PAPasscodeViewController *_passcodeLockController;
@@ -93,18 +85,6 @@ NSString *const VLCPasscodeValidated = @"VLCPasscodeValidated";
 
 - (BOOL)application:(UIApplication *)application didFinishLaunchingWithOptions:(NSDictionary *)launchOptions
 {
-    BITHockeyManager *hockeyManager = [BITHockeyManager sharedHockeyManager];
-
-    if (BETA_DISTRIBUTION) {
-        APLog(@"Using HockeySDK beta key");
-        [hockeyManager configureWithIdentifier:@"0114ca8e265244ce588d2ebd035c3577"];
-    } else
-        [hockeyManager configureWithIdentifier:@"c95f4227dff96c61f8b3a46a25edc584"];
-
-    // Configure the SDK in here only!
-    [hockeyManager startManager];
-    [hockeyManager.authenticator authenticateInstallation];
-
     if (SYSTEM_RUNS_IOS7_OR_LATER) {
         // Change the keyboard for UISearchBar
         [[UITextField appearance] setKeyboardAppearance:UIKeyboardAppearanceDark];
@@ -125,7 +105,6 @@ NSString *const VLCPasscodeValidated = @"VLCPasscodeValidated";
     self.uploadController = [[VLCHTTPUploaderController alloc] init];
 
     self.window = [[UIWindow alloc] initWithFrame:[[UIScreen mainScreen] bounds]];
-    // enable crash preventer
      void (^setupBlock)() = ^{
          _playlistViewController = [[VLCPlaylistViewController alloc] init];
         UINavigationController *navCon = [[VLCNavigationController alloc] initWithRootViewController:_playlistViewController];
@@ -181,10 +160,6 @@ NSString *const VLCPasscodeValidated = @"VLCPasscodeValidated";
         setupBlock();
     }
 
-    VLCNotificationRelay *notificationRelay = [VLCNotificationRelay sharedRelay];
-    [notificationRelay addRelayLocalName:NSManagedObjectContextDidSaveNotification toRemoteName:@"com.minhtridotnet.vlc-ios6.dbupdate"];
-    [notificationRelay addRelayLocalName:VLCPlaybackControllerPlaybackMetadataDidChange toRemoteName:kVLCDarwinNotificationNowPlayingInfoUpdate];
-
     return YES;
 }
 
@@ -232,11 +207,6 @@ continueUserActivity:(NSUserActivity *)userActivity
 
 - (BOOL)application:(UIApplication *)application openURL:(NSURL *)url sourceApplication:(NSString *)sourceApplication annotation:(id)annotation
 {
-    if ([[DBSession sharedSession] handleOpenURL:url]) {
-        [[NSNotificationCenter defaultCenter] postNotificationName:VLCDropboxSessionWasAuthorized object:nil];
-        return YES;
-    }
-
     if (_playlistViewController && url != nil) {
         APLog(@"%@ requested %@ to be opened", sourceApplication, url);
 
@@ -613,87 +583,6 @@ continueUserActivity:(NSUserActivity *)userActivity
     vpc.fullscreenSessionRequested = YES;
 
     [vpc startPlayback];
-}
-
-#pragma mark - watch struff
-- (void)application:(UIApplication *)application handleWatchKitExtensionRequest:(NSDictionary *)userInfo reply:(void (^)(NSDictionary *))reply
-{
-    /* dispatch background task */
-    __block UIBackgroundTaskIdentifier taskIdentifier = [application beginBackgroundTaskWithName:nil
-                                                                               expirationHandler:^{
-                                                                                   [application endBackgroundTask:taskIdentifier];
-                                                                                   taskIdentifier = UIBackgroundTaskInvalid;
-    }];
-
-    VLCWatchMessage *message = [[VLCWatchMessage alloc] initWithDictionary:userInfo];
-    NSString *name = message.name;
-    NSDictionary *responseDict = nil;
-    if ([name isEqualToString:VLCWatchMessageNameGetNowPlayingInfo]) {
-        responseDict = [self nowPlayingResponseDict];
-    } else if ([name isEqualToString:VLCWatchMessageNamePlayPause]) {
-        [[VLCPlaybackController sharedInstance] playPause];
-        responseDict = @{@"playing": @([VLCPlaybackController sharedInstance].isPlaying)};
-    } else if ([name isEqualToString:VLCWatchMessageNameSkipForward]) {
-        [[VLCPlaybackController sharedInstance] forward];
-    } else if ([name isEqualToString:VLCWatchMessageNameSkipBackward]) {
-        [[VLCPlaybackController sharedInstance] backward];
-    } else if ([name isEqualToString:VLCWatchMessageNamePlayFile]) {
-        [self playFileFromWatch:message];
-    } else if ([name isEqualToString:VLCWatchMessageNameSetVolume]) {
-        [self setVolumeFromWatch:message];
-    } else {
-        APLog(@"Did not handle request from WatchKit Extension: %@",userInfo);
-    }
-    reply(responseDict);
-}
-
-- (void)playFileFromWatch:(VLCWatchMessage *)message
-{
-    NSManagedObject *managedObject = nil;
-    NSString *uriString = (id)message.payload;
-    if ([uriString isKindOfClass:[NSString class]]) {
-        NSURL *uriRepresentation = [NSURL URLWithString:uriString];
-        managedObject = [[MLMediaLibrary sharedMediaLibrary] objectForURIRepresentation:uriRepresentation];
-    }
-    if (managedObject == nil) {
-        APLog(@"%s file not found: %@",__PRETTY_FUNCTION__,message);
-        return;
-    }
-
-    [self openMediaFromManagedObject:managedObject];
-}
-
-- (void)setVolumeFromWatch:(VLCWatchMessage *)message
-{
-    NSNumber *volume = (id)message.payload;
-    if ([volume isKindOfClass:[NSNumber class]]) {
-        /*
-         * Since WatchKit doen't provide something like MPVolumeView we use deprecated API.
-         * rdar://20783803 Feature Request: WatchKit equivalent for MPVolumeView
-         */
-        [MPMusicPlayerController applicationMusicPlayer].volume = volume.floatValue;
-    }
-}
-
-- (NSDictionary *)nowPlayingResponseDict {
-    NSMutableDictionary *response = [NSMutableDictionary new];
-    NSMutableDictionary *nowPlayingInfo = [[MPNowPlayingInfoCenter defaultCenter].nowPlayingInfo mutableCopy];
-    NSNumber *playbackTime = [VLCPlaybackController sharedInstance].mediaPlayer.time.numberValue;
-    if (playbackTime) {
-        nowPlayingInfo[MPNowPlayingInfoPropertyElapsedPlaybackTime] = @(playbackTime.floatValue/1000);
-    }
-    if (nowPlayingInfo) {
-        response[@"nowPlayingInfo"] = nowPlayingInfo;
-    }
-    MLFile *currentFile = [VLCPlaybackController sharedInstance].currentlyPlayingMediaFile;
-    NSString *URIString = currentFile.objectID.URIRepresentation.absoluteString;
-    if (URIString) {
-        response[@"URIRepresentation"] = URIString;
-    }
-
-    response[@"volume"] = @([MPMusicPlayerController applicationMusicPlayer].volume);
-
-    return response;
 }
 
 @end

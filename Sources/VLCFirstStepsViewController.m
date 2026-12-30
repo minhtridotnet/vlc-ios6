@@ -14,7 +14,6 @@
 #import "VLCFirstStepsFirstPageViewController.h"
 #import "VLCFirstStepsSecondPageViewController.h"
 #import "VLCFirstStepsThirdPageViewController.h"
-#import "VLCFirstStepsFourthPageViewController.h"
 #import "VLCFirstStepsFifthPageViewController.h"
 #import "VLCFirstStepsSixthPageViewController.h"
 
@@ -65,17 +64,14 @@
             returnedVC = [[VLCFirstStepsThirdPageViewController alloc] initWithNibName:nil bundle:nil];
             break;
         case 3:
-            returnedVC = [[VLCFirstStepsFourthPageViewController alloc] initWithNibName:nil bundle:nil];
-            break;
-        case 4:
             returnedVC = [[VLCFirstStepsFifthPageViewController alloc] initWithNibName:nil bundle:nil];
             break;
-        case 5:
+        case 4:
             returnedVC = [[VLCFirstStepsSixthPageViewController alloc] initWithNibName:nil bundle:nil];
             break;
 
         default:
-            nil;
+            return nil;
     }
 
     return returnedVC;
@@ -99,15 +95,12 @@
         case 4:
             returnedVC = [[VLCFirstStepsThirdPageViewController alloc] initWithNibName:nil bundle:nil];
             break;
-        case 5:
-            returnedVC = [[VLCFirstStepsFourthPageViewController alloc] initWithNibName:nil bundle:nil];
-            break;
-        case 6:
+        case 4:
             returnedVC = [[VLCFirstStepsFifthPageViewController alloc] initWithNibName:nil bundle:nil];
             break;
 
         default:
-            nil;
+            return nil;
     }
 
     return returnedVC;
@@ -115,7 +108,7 @@
 
 - (NSInteger)presentationCountForPageViewController:(UIPageViewController *)pageViewController
 {
-    return 6;
+    return 5;
 }
 
 - (NSInteger)presentationIndexForPageViewController:(UIPageViewController *)pageViewController

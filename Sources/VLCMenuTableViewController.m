@@ -32,7 +32,6 @@
 #import "VLCAboutViewController.h"
 #import "VLCPlaylistViewController.h"
 #import "VLCBugreporter.h"
-#import "VLCCloudServicesTableViewController.h"
 #import "VLCNavigationController.h"
 
 @interface VLCMenuTableViewController () <UITableViewDataSource, UITableViewDelegate>
@@ -68,7 +67,7 @@
 
     _sectionHeaderTexts = @[@"SECTION_HEADER_LIBRARY", @"SECTION_HEADER_NETWORK", @"Settings"];
     _menuItemsSectionOne = @[@"LIBRARY_ALL_FILES", @"LIBRARY_MUSIC", @"LIBRARY_SERIES"];
-    _menuItemsSectionTwo = @[@"LOCAL_NETWORK", @"OPEN_NETWORK", @"DOWNLOAD_FROM_HTTP", @"WEBINTF_TITLE", @"CLOUD_SERVICES"];
+    _menuItemsSectionTwo = @[@"LOCAL_NETWORK", @"OPEN_NETWORK", @"DOWNLOAD_FROM_HTTP", @"WEBINTF_TITLE"];
 
     _menuItemsSectionThree = @[@"Settings", @"ABOUT_APP"];
 
@@ -220,8 +219,7 @@
             _uploadLocationLabel = [(VLCWiFiUploadTableViewCell*)cell uploadAddressLabel];
             _uploadButton = [(VLCWiFiUploadTableViewCell*)cell serverOnButton];
             [_uploadButton addTarget:self action:@selector(toggleHTTPServer:) forControlEvents:UIControlEventTouchUpInside];
-        } else if ([rawTitle isEqualToString:@"CLOUD_SERVICES"])
-            cell.imageView.image = [UIImage imageNamed:@"iCloudIcon"];
+        }
     } else if (section == 2) {
         if ([rawTitle isEqualToString:@"Settings"])
             cell.imageView.image = [UIImage imageNamed:@"Settings"];
@@ -326,8 +324,6 @@
             viewController = appDelegate.downloadViewController;
         else if (itemIndex == 3)
             [self toggleHTTPServer:nil];
-        else if (itemIndex == 4)
-            viewController = [[VLCCloudServicesTableViewController alloc] initWithNibName:@"VLCCloudServicesTableViewController" bundle:nil];
     } else if (sectionNumber == 2) {
         if (itemIndex == 0) {
             if (!self.settingsController)

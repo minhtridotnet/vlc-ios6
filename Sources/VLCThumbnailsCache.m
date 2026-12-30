@@ -18,7 +18,6 @@
 #import <CommonCrypto/CommonDigest.h>
 #import "UIImage+Blur.h"
 #import "UIImage+Scaling.h"
-#import <WatchKit/WatchKit.h>
 
 @interface VLCThumbnailsCache() {
     NSInteger MaxCacheSize;
@@ -260,7 +259,7 @@
 - (UIImage *)clusterThumbFromFiles:(NSArray *)files andNumber:(NSUInteger)fileNumber blur:(BOOL)blurImage
 {
     UIImage *clusterThumb;
-    CGSize imageSize;
+    CGSize imageSize = CGSizeMake(129., 73.);
     if (_currentDeviceIdiom == UIUserInterfaceIdiomPad) {
         if ([UIScreen mainScreen].scale==2.0)
             imageSize = CGSizeMake(682., 384.);
@@ -277,13 +276,6 @@
                 imageSize = CGSizeMake(258., 145.);
             else
                 imageSize = CGSizeMake(129., 73.);
-        }
-    } else {
-        if (SYSTEM_RUNS_IOS82_OR_LATER) {
-            if (WKInterfaceDevice.currentDevice != nil) {
-                CGRect screenRect = WKInterfaceDevice.currentDevice.screenBounds;
-                imageSize = CGSizeMake(screenRect.size.width * WKInterfaceDevice.currentDevice.screenScale, 120.);
-            }
         }
     }
 

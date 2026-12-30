@@ -37,7 +37,7 @@
 
 - (NSUInteger)page
 {
-    return 6;
+    return 5;
 }
 
 - (IBAction)learnMore:(id)sender
