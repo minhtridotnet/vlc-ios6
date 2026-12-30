@@ -44,11 +44,11 @@ download = $(if $(filter http://%,$(1)),$(call vlc6_download,{CONTRIB_MIRROR}/$(
 def prepare_vlc(kit):
     # Run the wrapper with -n so its legacy branch reset and patch queue
     # cannot replace the mirror checkout with an older VLC snapshot.
-    vlc = kit / "libvlc/vlc"
+    # The wrapper runs from the VLCKit root and enters vlc/extras/package/ios.
+    vlc = kit / "vlc"
     if not vlc.exists():
-        vlc.parent.mkdir(exist_ok=True)
         subprocess.run(["git", "clone", "--depth", "1", "--branch", VLC_BRANCH, VLC_URL, "vlc"],
-                       cwd=vlc.parent, check=True)
+                       cwd=kit, check=True)
     head = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=vlc, text=True).strip()
     origin = subprocess.check_output(["git", "remote", "get-url", "origin"], cwd=vlc, text=True).strip()
     if origin != VLC_URL:
@@ -60,8 +60,9 @@ def prepare_vlc(kit):
     print(f"Building VLC 2.2 from {VLC_URL} ({VLC_BRANCH} at {head})", flush=True)
     use_contrib_mirror(vlc)
     ios = vlc / "extras/package/ios/build.sh"
-    if ios.is_file():
-        ios.write_text(enable_decoders(ios.read_text()))
+    if not ios.is_file():
+        raise SystemExit(f"Missing VLC iOS build script: {ios}")
+    ios.write_text(enable_decoders(ios.read_text()))
 
 
 def adapt_script(kit, sdk):
