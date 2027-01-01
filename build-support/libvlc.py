@@ -92,6 +92,17 @@ download = $(if $(filter http://%,$(1)),$(call vlc6_download,{CONTRIB_MIRROR}/$(
             path.write_text(data)
 
 
+def prepend_contrib_command(rules, target, command):
+    # Run after unpacking the verified sources and before configure.
+    if command in rules:
+        return rules
+    rules, count = re.subn(rf"(?m)^\.{target}:[^\n]*\n",
+                           lambda match: match[0] + "\t" + command + "\n", rules, count=1)
+    if not count:
+        raise SystemExit(f"Cannot locate the .{target} build target")
+    return rules
+
+
 def fix_contrib_recipes(vlc):
     # GSM 1.0.13 calls memcpy without a visible declaration. Supply the
     # header to its C compiler only, keeping Clang's diagnostics enabled.
@@ -147,7 +158,11 @@ def fix_contrib_recipes(vlc):
     # The armv7 iOS target enables NEON at build time. libvpx 1.4 has
     # no runtime CPU detection implementation for this platform.
     rules = rules.replace("--enable-runtime-cpu-detect", "--disable-runtime-cpu-detect")
-    vpx.write_text(rules)
+    # Clang's unified ARM syntax puts the condition after the load size:
+    # ldrneb -> ldrbne and ldrneh -> ldrhne. Make passes $$ through to Perl.
+    loads = (r"""perl -pi -e 's/\bldrne([bh])\b/ldr\L$${1}ne/ig' """
+             "libvpx/vp8/common/arm/armv6/bilinearfilter_v6.asm")
+    vpx.write_text(prepend_contrib_command(rules, "vpx", loads))
 
     # CMake's set() joins unquoted arguments with semicolons. Write each
     # flag string as one argument, including the C++ standard library flag.
@@ -161,16 +176,9 @@ def fix_contrib_recipes(vlc):
     main.write_text(rules)
 
     # TagLib 1.11 explicitly requests CMP0022 OLD, removed in CMake 4.
-    # Apply the change after unpacking the verified tarball, before configure.
     taglib = vlc / "contrib/src/taglib/rules.mak"
-    rules = taglib.read_text()
     policy = r'''sed -i.bak -E 's/(CMP0022[[:space:]]+)OLD/\1NEW/' "$</CMakeLists.txt"'''
-    if policy not in rules:
-        rules, count = re.subn(r"(?m)^\.taglib:[^\n]*\n",
-                               lambda match: match[0] + "\t" + policy + "\n", rules)
-        if not count:
-            raise SystemExit(f"Cannot locate the TagLib build target in {taglib}")
-        taglib.write_text(rules)
+    taglib.write_text(prepend_contrib_command(taglib.read_text(), "taglib", policy))
 
 
 def install_host_libtool(vlc):
