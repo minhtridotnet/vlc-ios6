@@ -5,11 +5,13 @@ import re
 import shutil
 import subprocess
 import sys
+import tempfile
 
 
 VLC_URL = "https://github.com/videolan/vlc-2.2.git"
 VLC_BRANCH = "master"
 CONTRIB_MIRROR = "https://download.videolan.org/pub/contrib"
+IOS_LINK_FLAGS = "-miphoneos-version-min=6.1 -Wl,-ld_classic"
 
 
 def fail_fast(script):
@@ -37,6 +39,13 @@ def adapt_ios_script(script):
         r"(?m)^[ \t]*\.\./bootstrap\b(?:[^\n]*\\\n)*[^\n]*",
         lambda command: re.sub(r"[ \t]+--arch=(?:\$\{ARCH\}|\$ARCH|armv7)(?=[ \t\\\n]|$)", "", command[0]),
         script)
+    # Pass the deployment target to Clang itself so it selects the iOS
+    # runtime and linker for configure's executable tests.
+    if IOS_LINK_FLAGS not in script:
+        script = re.sub(
+            r"(?m)^([ \t]*)\.\./bootstrap\b",
+            lambda match: (match[1] + 'export LDFLAGS="$LDFLAGS ' + IOS_LINK_FLAGS + '"\n'
+                           + match[0]), script)
     # The checkout persists across local builds. Apply the host setup only once.
     host_path = 'export PATH="$VLC6_MAKE_BIN:$PATH:$VLC6_HOST_PATH"'
     if host_path in script:
@@ -257,21 +266,49 @@ def collect(kit, lib):
     (lib / "vlc-link.flags").write_text("\n".join(flags) + "\n")
 
 
+def check_armv7_link(sdk, env):
+    # Catch SDK, compiler and linker failures before the long contrib build.
+    with tempfile.TemporaryDirectory() as directory:
+        binary = Path(directory) / "conftest"
+        print(f"Checking armv7 linking with {sdk}", flush=True)
+        subprocess.run(["xcrun", "clang", "-arch", "armv7", "-isysroot", str(sdk),
+                        *IOS_LINK_FLAGS.split(), "-x", "c", "-", "-o", str(binary)],
+                       input="int main(void) { return 0; }\n", text=True, env=env, check=True)
+        subprocess.run(["lipo", "-verify_arch", "armv7", binary], check=True)
+
+
+def report_configure_failures(vlc):
+    for log in sorted((vlc / "contrib/iPhoneOS-armv7").rglob("config.log")):
+        text = log.read_text(errors="replace")
+        before, failure, _ = text.partition("C compiler cannot create executables")
+        if not failure:
+            continue
+        probe = before.rfind("checking whether the C compiler works")
+        lines = (before[max(probe, 0):] + failure).splitlines()
+        print(f"Compiler check in {log}:", flush=True)
+        print("\n".join(lines[-40:]), flush=True)
+
+
 def main():
     kit, sdk, lib = map(Path, sys.argv[1:])
-    prepare_vlc(kit)
-    script = adapt_script(kit, sdk)
     env = os.environ.copy()
     env.update(VLC6_HOST_PATH=env["PATH"], VLC6_MAKE_BIN=str(Path(shutil.which("make")).parent),
                SDKROOT=str(sdk), IPHONEOS_DEPLOYMENT_TARGET="6.1", ARCHS="armv7",
                CFLAGS="-Wno-error=implicit-function-declaration -Wno-error=incompatible-pointer-types")
+    check_armv7_link(sdk, env)
+    prepare_vlc(kit)
+    script = adapt_script(kit, sdk)
     # VLCKit forwards -v to the iOS script, which otherwise hides bootstrap
     # and configure output in /dev/null.
     arguments = ["bash", "-e", script, "-n", "-v", "-k", sdk.stem.removeprefix("iPhoneOS")]
     if re.search(r"\ba\)\s*", script.read_text()):
         arguments.extend(["-a", "armv7"])
     # Keep diagnostics in the same stream as build output for GitHub Actions.
-    subprocess.run(arguments, cwd=kit, env=env, stderr=subprocess.STDOUT, check=True)
+    try:
+        subprocess.run(arguments, cwd=kit, env=env, stderr=subprocess.STDOUT, check=True)
+    except subprocess.CalledProcessError:
+        report_configure_failures(kit / "vlc")
+        raise
     collect(kit, lib)
 
 
