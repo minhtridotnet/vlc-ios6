@@ -135,6 +135,28 @@ def fix_contrib_recipes(vlc):
             raise SystemExit(f"Cannot locate the libgpg-error install command in {gpg}")
         gpg.write_text(rules)
 
+    # libvpx 1.4 uses the unversioned Darwin target for iOS. Its Darwin
+    # toolchain selects Clang via xcrun, without a GNU cross-compiler prefix.
+    vpx = vlc / "contrib/src/vpx/rules.mak"
+    rules = vpx.read_text()
+    rules, count = re.subn(r"--target=[\w.$()-]+", "--target=armv7-darwin-gcc", rules)
+    if not count:
+        raise SystemExit(f"Cannot locate the libvpx target in {vpx}")
+    rules = re.sub(r'\bCROSS=[\w.$()-]+', 'CROSS=', rules)
+    rules = rules.replace('LDFLAGS="$(VPX_LDFLAGS)"', 'LDFLAGS="$(LDFLAGS)"')
+    vpx.write_text(rules)
+
+    # CMake's set() joins unquoted arguments with semicolons. Write each
+    # flag string as one argument, including the C++ standard library flag.
+    main = vlc / "contrib/src/main.mak"
+    rules = main.read_text()
+    rules, count = re.subn(
+        r"""set\(CMAKE_(C|CXX|LD)_FLAGS [^\n]*?\)(?=["'])""",
+        r"set(CMAKE_\1_FLAGS [=[$(\1FLAGS)]=])", rules)
+    if not count:
+        raise SystemExit(f"Cannot locate the CMake toolchain flags in {main}")
+    main.write_text(rules)
+
 
 def install_host_libtool(vlc):
     tools = vlc / "extras/tools"
@@ -341,7 +363,8 @@ def report_configure_failures(vlc):
 def main():
     kit, sdk, lib = map(Path, sys.argv[1:])
     env = os.environ.copy()
-    env.update(VLC6_HOST_PATH=env["PATH"], VLC6_MAKE_BIN=str(Path(shutil.which("make")).parent),
+    env.update(CMAKE_POLICY_VERSION_MINIMUM="3.5",
+               VLC6_HOST_PATH=env["PATH"], VLC6_MAKE_BIN=str(Path(shutil.which("make")).parent),
                SDKROOT=str(sdk), IPHONEOS_DEPLOYMENT_TARGET="6.1", ARCHS="armv7",
                CFLAGS="-Wno-error=implicit-function-declaration -Wno-error=incompatible-pointer-types")
     check_armv7_link(sdk, env)
