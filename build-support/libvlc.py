@@ -147,16 +147,18 @@ def fix_contrib_recipes(vlc):
             raise SystemExit(f"Cannot locate the FreeType configure command in {freetype}")
         freetype.write_text(rules.replace("GNUMAKE=", build_cc + " GNUMAKE=", 1))
 
-    # libgpg-error builds mkheader during make install.
-    gpg = vlc / "contrib/src/gpg-error/rules.mak"
-    rules = gpg.read_text()
+    # Both libraries compile host tools during install (mkheader and yat2m).
     build_cc = f'CC_FOR_BUILD="{host_cc}"'
-    if build_cc not in rules:
-        rules, count = re.subn(r"(?m)(\$\(MAKE\)|\bmake)([ \t]+install\b)",
+    for package in ("gpg-error", "gcrypt"):
+        recipe = vlc / "contrib/src" / package / "rules.mak"
+        rules = recipe.read_text()
+        if build_cc in rules:
+            continue
+        rules, count = re.subn(r"(\$\(MAKE\)|\bmake)[ \t]+install\b",
                                lambda match: match[0] + " " + build_cc, rules)
         if not count:
-            raise SystemExit(f"Cannot locate the libgpg-error install command in {gpg}")
-        gpg.write_text(rules)
+            raise SystemExit(f"Cannot locate the {package} install command in {recipe}")
+        recipe.write_text(rules)
 
     # libvpx 1.4 uses the unversioned Darwin target for iOS. Its Darwin
     # toolchain selects Clang via xcrun, without a GNU cross-compiler prefix.
