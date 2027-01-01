@@ -280,11 +280,11 @@ def check_armv7_link(sdk, env):
 def report_configure_failures(vlc):
     for log in sorted((vlc / "contrib/iPhoneOS-armv7").rglob("config.log")):
         text = log.read_text(errors="replace")
-        before, failure, _ = text.partition("C compiler cannot create executables")
+        failure = re.search(r"C(?:\+\+)? compiler cannot create executables", text)
         if not failure:
             continue
-        probe = before.rfind("checking whether the C compiler works")
-        lines = (before[max(probe, 0):] + failure).splitlines()
+        probe = text.rfind("checking whether the ", 0, failure.start())
+        lines = text[max(probe, 0):failure.end()].splitlines()
         print(f"Compiler check in {log}:", flush=True)
         print("\n".join(lines[-40:]), flush=True)
 

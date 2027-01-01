@@ -104,14 +104,20 @@ jobs:
             tar -xJf "$archive" -C "$RUNNER_TEMP/ios84"
             sdk=$(find "$RUNNER_TEMP/ios84" -type d -name iPhoneOS8.4.sdk -print -quit)
             test -n "$sdk"
-            mv "$sdk" "$THEOS/sdks/iPhoneOS8.4.sdk"
-            echo "version=8.4" >> "$GITHUB_OUTPUT"
-          else
-            git clone --depth 1 --filter=blob:none --sparse https://github.com/theos/sdks.git "$RUNNER_TEMP/sdks"
-            git -C "$RUNNER_TEMP/sdks" sparse-checkout set iPhoneOS9.3.sdk
-            mv "$RUNNER_TEMP/sdks/iPhoneOS9.3.sdk" "$THEOS/sdks/"
-            echo "version=9.3" >> "$GITHUB_OUTPUT"
+            if python3 build-support/prepare_sdk.py "$sdk"; then
+              mv "$sdk" "$THEOS/sdks/iPhoneOS8.4.sdk"
+              echo "version=8.4" >> "$GITHUB_OUTPUT"
+              exit 0
+            fi
+            echo "::warning::The supplied iOS 8.4 SDK failed validation. Trying the Theos 9.3 SDK."
           fi
+
+          git clone --depth 1 --filter=blob:none --sparse https://github.com/theos/sdks.git "$RUNNER_TEMP/sdks"
+          git -C "$RUNNER_TEMP/sdks" sparse-checkout set iPhoneOS9.3.sdk
+          sdk="$RUNNER_TEMP/sdks/iPhoneOS9.3.sdk"
+          python3 build-support/prepare_sdk.py "$sdk"
+          mv "$sdk" "$THEOS/sdks/"
+          echo "version=9.3" >> "$GITHUB_OUTPUT"
 
       - name: Check out pinned VLCKit sources for the cache key
         run: python3 build-support/dependencies.py --checkout-vlckit
