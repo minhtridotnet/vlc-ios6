@@ -92,6 +92,28 @@ download = $(if $(filter http://%,$(1)),$(call vlc6_download,{CONTRIB_MIRROR}/$(
             path.write_text(data)
 
 
+def fix_contrib_recipes(vlc):
+    # GSM 1.0.13 calls memcpy without a visible declaration. Supply the
+    # header to its C compiler only, keeping Clang's diagnostics enabled.
+    gsm = vlc / "contrib/src/gsm/rules.mak"
+    rules = gsm.read_text()
+    flags = 'CFLAGS="$(CFLAGS) -include string.h"'
+    if flags not in rules:
+        rules, count = re.subn(
+            r"(?m)^(\t[^\n]*\$\((?:HOSTVARS|HOSTVARS_PIC)\))([ \t]+(?:make|\$\(MAKE\))(?=[ \t]|$))",
+            lambda match: match[1] + " " + flags + match[2], rules, count=1)
+        if not count:
+            raise SystemExit(f"Cannot locate the GSM build command in {gsm}")
+        gsm.write_text(rules)
+
+    # libebml's configure command clears the SDK and architecture flags
+    # inherited from HOSTVARS. Keep those flags for the C preprocessor probe.
+    ebml = vlc / "contrib/src/ebml/rules.mak"
+    rules = ebml.read_text()
+    if 'CPPFLAGS=""' in rules:
+        ebml.write_text(rules.replace('CPPFLAGS=""', 'CPPFLAGS="$(CPPFLAGS)"'))
+
+
 def install_host_libtool(vlc):
     tools = vlc / "extras/tools"
     prefix = Path(subprocess.check_output(["brew", "--prefix", "libtool"], text=True).strip())
@@ -146,6 +168,7 @@ def prepare_vlc(kit):
         raise SystemExit(f"{vlc} must be checked out at origin/{VLC_BRANCH}")
     print(f"Building VLC 2.2 from {VLC_URL} ({VLC_BRANCH} at {head})", flush=True)
     use_contrib_mirror(vlc)
+    fix_contrib_recipes(vlc)
     install_host_libtool(vlc)
     ios = vlc / "extras/package/ios/build.sh"
     if not ios.is_file():
@@ -280,10 +303,11 @@ def check_armv7_link(sdk, env):
 def report_configure_failures(vlc):
     for log in sorted((vlc / "contrib/iPhoneOS-armv7").rglob("config.log")):
         text = log.read_text(errors="replace")
-        failure = re.search(r"C(?:\+\+)? compiler cannot create executables", text)
+        failure = re.search(r'C(?:\+\+)? (?:compiler cannot create executables|preprocessor .* fails sanity check)', text)
         if not failure:
             continue
-        probe = text.rfind("checking whether the ", 0, failure.start())
+        probe = max(text.rfind("checking whether the ", 0, failure.start()),
+                    text.rfind("checking how to run the ", 0, failure.start()))
         lines = text[max(probe, 0):failure.end()].splitlines()
         print(f"Compiler check in {log}:", flush=True)
         print("\n".join(lines[-40:]), flush=True)
