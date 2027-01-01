@@ -144,6 +144,9 @@ def fix_contrib_recipes(vlc):
         raise SystemExit(f"Cannot locate the libvpx target in {vpx}")
     rules = re.sub(r'\bCROSS=[\w.$()-]+', 'CROSS=', rules)
     rules = rules.replace('LDFLAGS="$(VPX_LDFLAGS)"', 'LDFLAGS="$(LDFLAGS)"')
+    # The armv7 iOS target enables NEON at build time. libvpx 1.4 has
+    # no runtime CPU detection implementation for this platform.
+    rules = rules.replace("--enable-runtime-cpu-detect", "--disable-runtime-cpu-detect")
     vpx.write_text(rules)
 
     # CMake's set() joins unquoted arguments with semicolons. Write each
@@ -156,6 +159,18 @@ def fix_contrib_recipes(vlc):
     if not count:
         raise SystemExit(f"Cannot locate the CMake toolchain flags in {main}")
     main.write_text(rules)
+
+    # TagLib 1.11 explicitly requests CMP0022 OLD, removed in CMake 4.
+    # Apply the change after unpacking the verified tarball, before configure.
+    taglib = vlc / "contrib/src/taglib/rules.mak"
+    rules = taglib.read_text()
+    policy = r'''sed -i.bak -E 's/(CMP0022[[:space:]]+)OLD/\1NEW/' "$</CMakeLists.txt"'''
+    if policy not in rules:
+        rules, count = re.subn(r"(?m)^\.taglib:[^\n]*\n",
+                               lambda match: match[0] + "\t" + policy + "\n", rules)
+        if not count:
+            raise SystemExit(f"Cannot locate the TagLib build target in {taglib}")
+        taglib.write_text(rules)
 
 
 def install_host_libtool(vlc):
