@@ -134,14 +134,26 @@ def fix_contrib_recipes(vlc):
             raise SystemExit(f"Cannot locate the Live555 compiler substitution in {live}")
         live.write_text(rules.replace('s%c++%$(CXX)%', compiler))
 
-    # mkheader runs on the build machine. Keep the iPhone SDK and deployment
-    # target out of its compiler environment while cross-compiling the library.
+    # Native build utilities need the Mac SDK even while the libraries
+    # themselves are cross-compiled for armv7.
+    host_cc = "env -u SDKROOT -u IPHONEOS_DEPLOYMENT_TARGET cc"
+
+    # FreeType's configure probes the native compiler via CC_BUILD.
+    freetype = vlc / "contrib/src/freetype2/rules.mak"
+    rules = freetype.read_text()
+    build_cc = f'CC_BUILD="{host_cc}"'
+    if build_cc not in rules:
+        if "GNUMAKE=" not in rules:
+            raise SystemExit(f"Cannot locate the FreeType configure command in {freetype}")
+        freetype.write_text(rules.replace("GNUMAKE=", build_cc + " GNUMAKE=", 1))
+
+    # libgpg-error builds mkheader during make install.
     gpg = vlc / "contrib/src/gpg-error/rules.mak"
     rules = gpg.read_text()
-    host_cc = 'CC_FOR_BUILD="env -u SDKROOT -u IPHONEOS_DEPLOYMENT_TARGET cc"'
-    if host_cc not in rules:
+    build_cc = f'CC_FOR_BUILD="{host_cc}"'
+    if build_cc not in rules:
         rules, count = re.subn(r"(?m)(\$\(MAKE\)|\bmake)([ \t]+install\b)",
-                               lambda match: match[0] + " " + host_cc, rules)
+                               lambda match: match[0] + " " + build_cc, rules)
         if not count:
             raise SystemExit(f"Cannot locate the libgpg-error install command in {gpg}")
         gpg.write_text(rules)
