@@ -161,7 +161,7 @@ def fix_contrib_recipes(vlc):
     # Clang's unified ARM syntax puts the condition after the load size:
     # ldrneb -> ldrbne and ldrneh -> ldrhne. Make passes $$ through to Perl.
     loads = (r"""perl -pi -e 's/\bldrne([bh])\b/ldr\L$${1}ne/ig' """
-             "libvpx/vp8/common/arm/armv6/bilinearfilter_v6.asm")
+             "libvpx/vp8/common/arm/armv6/*.asm")
     vpx.write_text(prepend_contrib_command(rules, "vpx", loads))
 
     # CMake's set() joins unquoted arguments with semicolons. Write each
