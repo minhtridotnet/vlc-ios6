@@ -158,11 +158,12 @@ def fix_contrib_recipes(vlc):
     # The armv7 iOS target enables NEON at build time. libvpx 1.4 has
     # no runtime CPU detection implementation for this platform.
     rules = rules.replace("--enable-runtime-cpu-detect", "--disable-runtime-cpu-detect")
-    # Clang's unified ARM syntax puts the condition after the load size:
-    # ldrneb -> ldrbne and ldrneh -> ldrhne. Make passes $$ through to Perl.
-    loads = (r"""perl -pi -e 's/\bldrne([bh])\b/ldr\L$${1}ne/ig' """
-             "libvpx/vp8/common/arm/armv6/*.asm")
-    vpx.write_text(prepend_contrib_command(rules, "vpx", loads))
+    # Translate legacy ARM mnemonics to unified syntax for Apple's assembler.
+    # Make passes $$ through to Perl for the byte or halfword load suffix.
+    arm_syntax = (r"""perl -pi -e 's/\bldrne([bh])\b/ldr\L$${1}ne/ig; """
+                  r"""s/\bqaddsubx\b/qasx/ig; s/\bqsubaddx\b/qsax/ig' """
+                  "libvpx/vp8/common/arm/armv6/*.asm")
+    vpx.write_text(prepend_contrib_command(rules, "vpx", arm_syntax))
 
     # CMake's set() joins unquoted arguments with semicolons. Write each
     # flag string as one argument, including the C++ standard library flag.
