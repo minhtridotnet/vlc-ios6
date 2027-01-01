@@ -113,6 +113,28 @@ def fix_contrib_recipes(vlc):
     if 'CPPFLAGS=""' in rules:
         ebml.write_text(rules.replace('CPPFLAGS=""', 'CPPFLAGS="$(CPPFLAGS)"'))
 
+    # Live555 writes CXX directly into config.macosx and compiles with
+    # CFLAGS. Carry over the C++ library selection used by the other contribs.
+    live = vlc / "contrib/src/live555/rules.mak"
+    rules = live.read_text()
+    compiler = 's%c++%$(CXX) $(filter -stdlib=%,$(CXXFLAGS))%'
+    if compiler not in rules:
+        if 's%c++%$(CXX)%' not in rules:
+            raise SystemExit(f"Cannot locate the Live555 compiler substitution in {live}")
+        live.write_text(rules.replace('s%c++%$(CXX)%', compiler))
+
+    # mkheader runs on the build machine. Keep the iPhone SDK and deployment
+    # target out of its compiler environment while cross-compiling the library.
+    gpg = vlc / "contrib/src/gpg-error/rules.mak"
+    rules = gpg.read_text()
+    host_cc = 'CC_FOR_BUILD="env -u SDKROOT -u IPHONEOS_DEPLOYMENT_TARGET cc"'
+    if host_cc not in rules:
+        rules, count = re.subn(r"(?m)(\$\(MAKE\)|\bmake)([ \t]+install\b)",
+                               lambda match: match[0] + " " + host_cc, rules)
+        if not count:
+            raise SystemExit(f"Cannot locate the libgpg-error install command in {gpg}")
+        gpg.write_text(rules)
+
 
 def install_host_libtool(vlc):
     tools = vlc / "extras/tools"
