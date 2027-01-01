@@ -259,7 +259,7 @@ def collect(kit, lib):
     binaries.mkdir(exist_ok=True)
     flags = []
     for archive in all_libraries:
-        subprocess.run(["lipo", "-verify_arch", "armv7", archive], check=True)
+        subprocess.run(["lipo", archive, "-verify_arch", "armv7"], check=True)
         target = binaries / archive.name
         shutil.copy2(archive, target)
         flags.append('"' + str(target.relative_to(lib.parent.parent)) + '"')
@@ -274,7 +274,7 @@ def check_armv7_link(sdk, env):
         subprocess.run(["xcrun", "clang", "-arch", "armv7", "-isysroot", str(sdk),
                         *IOS_LINK_FLAGS.split(), "-x", "c", "-", "-o", str(binary)],
                        input="int main(void) { return 0; }\n", text=True, env=env, check=True)
-        subprocess.run(["lipo", "-verify_arch", "armv7", binary], check=True)
+        subprocess.run(["lipo", binary, "-verify_arch", "armv7"], check=True)
 
 
 def report_configure_failures(vlc):

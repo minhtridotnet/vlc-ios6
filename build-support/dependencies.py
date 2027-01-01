@@ -203,7 +203,7 @@ def build(target):
         "FINALPACKAGE=1", cwd=EXTERNAL, env=env)
     for name in ARCHIVES:
         archive = next((EXTERNAL / ".theos/obj").rglob(name))
-        run("lipo", "-verify_arch", "armv7", archive)
+        run("lipo", archive, "-verify_arch", "armv7")
         shutil.copy2(archive, LIB / name)
     stamp.write_text(build_id)
     if not cache_ready(stamp, build_id):

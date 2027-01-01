@@ -47,7 +47,7 @@ def main():
     try:
         check_armv7_link(sdk, dict(os.environ, SDKROOT=str(sdk), IPHONEOS_DEPLOYMENT_TARGET="6.1"))
     except subprocess.CalledProcessError as error:
-        raise SystemExit(f"armv7 link check failed for {sdk.name} (exit {error.returncode})")
+        raise SystemExit(f"armv7 SDK validation failed for {sdk.name} (exit {error.returncode})")
 
 
 if __name__ == "__main__":
