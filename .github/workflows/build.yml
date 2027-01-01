@@ -133,7 +133,17 @@ jobs:
           key: vlc6-armv7-${{ runner.os }}-${{ runner.arch }}-sdk${{ steps.sdk.outputs.version }}-${{ hashFiles('build-support/**', 'ImportedSources/VLCKit/**', '!ImportedSources/VLCKit/.git/**', '.github/workflows/build.yml') }}
 
       - name: Build the Debian package
-        run: make -j"$(sysctl -n hw.ncpu)" package
+        id: package
+        shell: bash
+        run: make -j"$(sysctl -n hw.ncpu)" package 2>&1 | tee "$RUNNER_TEMP/build.log"
+
+      - name: Show the first build errors
+        if: failure() && steps.package.outcome == 'failure'
+        run: |
+          log="$RUNNER_TEMP/build.log"
+          # Parallel jobs can print thousands of lines after the first error.
+          grep -m 5 -E '(^|[[:space:]])(fatal )?error:|CMake Error|Undefined symbols' "$log" || true
+          grep -m 8 -E 'make(\[[0-9]+\])?: \*\*\*|VLC build failed' "$log" || tail -n 15 "$log"
 
       - name: Verify the package and create the unsigned IPA
         run: |
