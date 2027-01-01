@@ -11,7 +11,7 @@ from libvlc import check_armv7_link
 
 def restore_links(sdk):
     restored = 0
-    for root in (sdk / "usr/lib", sdk / "System/Library/Frameworks",
+    for root in (sdk / "usr/include", sdk / "usr/lib", sdk / "System/Library/Frameworks",
                  sdk / "System/Library/PrivateFrameworks"):
         # Framework aliases such as Headers can depend on Versions/Current.
         for path in sorted(root.rglob("*"), key=lambda item: item.name != "Current"):

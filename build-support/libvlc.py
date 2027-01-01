@@ -293,10 +293,13 @@ def check_armv7_link(sdk, env):
     # Catch SDK, compiler and linker failures before the long contrib build.
     with tempfile.TemporaryDirectory() as directory:
         binary = Path(directory) / "conftest"
-        print(f"Checking armv7 linking with {sdk}", flush=True)
+        print(f"Checking armv7 pthread headers and linking with {sdk}", flush=True)
         subprocess.run(["xcrun", "clang", "-arch", "armv7", "-isysroot", str(sdk),
                         *IOS_LINK_FLAGS.split(), "-x", "c", "-", "-o", str(binary)],
-                       input="int main(void) { return 0; }\n", text=True, env=env, check=True)
+                       input="#include <pthread.h>\n"
+                             "pthread_once_t once = PTHREAD_ONCE_INIT;\n"
+                             "int main(void) { return 0; }\n",
+                       text=True, env=env, check=True)
         subprocess.run(["lipo", binary, "-verify_arch", "armv7"], check=True)
 
 
