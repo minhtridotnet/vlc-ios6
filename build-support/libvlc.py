@@ -32,7 +32,7 @@ def fail_fast(script):
 
 
 def adapt_ios_script(script):
-    script = fail_fast(enable_decoders(script))
+    script = fail_fast(configure_vlc(script))
     # VLC 2.2's contrib bootstrap takes --host but rejects --arch. Keep
     # the armv7 compiler flags and the per-architecture installation prefix.
     def prepare_bootstrap(match):
@@ -69,13 +69,15 @@ def adapt_ios_script(script):
         script)
 
 
-def enable_decoders(script):
+def configure_vlc(script):
     for codec in ("a52", "avcodec", "ffmpeg"):
         script = script.replace("--disable-" + codec, "--enable-" + codec)
-    # Check the VLC configure command separately from the contrib bootstrap.
+    # The Mac's pkg-config can find ncursesw even though the iOS SDK has
+    # no ncurses headers. Disable the terminal UI only in VLC's configure.
     def configure(match):
-        command = match[0]
-        missing = [flag for flag in ("--enable-a52", "--enable-avcodec") if flag not in command]
+        command = match[0].replace("--enable-ncurses", "--disable-ncurses")
+        flags = ("--enable-a52", "--enable-avcodec", "--disable-ncurses")
+        missing = [flag for flag in flags if flag not in command]
         if missing:
             command = match[1] + " " + " ".join(missing) + command[len(match[1]):]
         return command
@@ -310,7 +312,7 @@ def adapt_script(kit, sdk):
     script = re.sub(r"^([ \t]*(?:ARCHS|ARCHITECTURES|architectures|archs)=).*armv7.*$",
                     r"\g<1>armv7", script, flags=re.M)
     script = re.sub(r"for arch in armv7[ \t]+[^;\n]+", "for arch in armv7", script)
-    script = enable_decoders(script)
+    script = configure_vlc(script)
     script = script.replace("git://code.videolan.org/", "https://code.videolan.org/")
     script = re.sub(r"(?m)^([ \t]*)(?:buildxcodeproj|xcodebuild)[ \t]+(?:[^\n]*\\\n)*[^\n]*",
                     r"\1:", script)
