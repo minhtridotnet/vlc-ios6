@@ -259,6 +259,16 @@ def fix_static_assert(vlc):
     header.write_text(source.replace(fallback, guarded))
 
 
+def disable_dolt(vlc):
+    # Dolt treats --tag=OBJC as a command. Let Automake use the project's
+    # Libtool, which already passed the Objective-C compiler check.
+    configure = vlc / "configure.ac"
+    source = configure.read_text()
+    patched = re.sub(r"(?m)^([ \t]*)DOLT\b", r"\1dnl DOLT", source)
+    if patched != source:
+        configure.write_text(patched)
+
+
 def prepare_vlc(kit):
     # Run the wrapper with -n so its legacy branch reset and patch queue
     # cannot replace the mirror checkout with an older VLC snapshot.
@@ -275,6 +285,7 @@ def prepare_vlc(kit):
     if head != branch:
         raise SystemExit(f"{vlc} must be checked out at origin/{VLC_BRANCH}")
     print(f"Building VLC 2.2 from {VLC_URL} ({VLC_BRANCH} at {head})", flush=True)
+    disable_dolt(vlc)
     fix_static_assert(vlc)
     use_contrib_mirror(vlc)
     fix_contrib_recipes(vlc)
