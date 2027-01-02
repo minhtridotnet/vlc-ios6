@@ -142,7 +142,7 @@ jobs:
         run: |
           log="$RUNNER_TEMP/build.log"
           # Parallel jobs can print thousands of lines after the first error.
-          grep -m 5 -E '(^|[[:space:]])(fatal )?error:|CMake Error|Undefined symbols' "$log" || true
+          grep -m 5 -E '(^|[[:space:]])(fatal )?error:|CMake Error|Undefined symbols|: command not found' "$log" || true
           grep -m 8 -E 'make(\[[0-9]+\])?: \*\*\*|VLC build failed' "$log" || tail -n 15 "$log"
 
       - name: Verify the package and create the unsigned IPA
