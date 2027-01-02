@@ -245,6 +245,20 @@ def install_host_libtool(vlc):
     (tools / ".libtool").touch()
 
 
+def fix_static_assert(vlc):
+    # The iOS 8.4 assert.h lacks static_assert, but Clang supports the
+    # _Static_assert keyword. VLC's expression fallback fails at file scope.
+    header = vlc / "include/vlc_fixups.h"
+    source = header.read_text()
+    fallback = "# define _Static_assert(x, s) ((void) sizeof (struct { unsigned:-!(x); }))"
+    guarded = "# if !defined(__clang__)\n" + fallback + "\n# endif"
+    if guarded in source:
+        return
+    if fallback not in source:
+        raise SystemExit(f"Cannot locate the static assertion fallback in {header}")
+    header.write_text(source.replace(fallback, guarded))
+
+
 def prepare_vlc(kit):
     # Run the wrapper with -n so its legacy branch reset and patch queue
     # cannot replace the mirror checkout with an older VLC snapshot.
@@ -261,6 +275,7 @@ def prepare_vlc(kit):
     if head != branch:
         raise SystemExit(f"{vlc} must be checked out at origin/{VLC_BRANCH}")
     print(f"Building VLC 2.2 from {VLC_URL} ({VLC_BRANCH} at {head})", flush=True)
+    fix_static_assert(vlc)
     use_contrib_mirror(vlc)
     fix_contrib_recipes(vlc)
     install_host_libtool(vlc)
