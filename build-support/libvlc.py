@@ -96,7 +96,9 @@ def use_contrib_mirror(vlc):
             if count:
                 data += f"""
 # VLC6 HTTPS mirror
-download = $(if $(filter http://%,$(1)),$(call vlc6_download,{CONTRIB_MIRROR}/$(notdir $@)) || )$(call vlc6_download,$(1))
+# libvpx archives live in the vpx subdirectory of the mirror.
+vlc6_mirror_path = $(if $(filter libvpx-%,$(notdir $@)),vpx/)$(notdir $@)
+download = $(if $(filter http://%,$(1)),$(call vlc6_download,{CONTRIB_MIRROR}/$(vlc6_mirror_path)) || )$(call vlc6_download,$(1))
 """
         if data != original:
             path.write_text(data)
