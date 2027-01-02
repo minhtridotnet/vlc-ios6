@@ -35,10 +35,16 @@ def adapt_ios_script(script):
     script = fail_fast(enable_decoders(script))
     # VLC 2.2's contrib bootstrap takes --host but rejects --arch. Keep
     # the armv7 compiler flags and the per-architecture installation prefix.
-    script = re.sub(
-        r"(?m)^[ \t]*\.\./bootstrap\b(?:[^\n]*\\\n)*[^\n]*",
-        lambda command: re.sub(r"[ \t]+--arch=(?:\$\{ARCH\}|\$ARCH|armv7)(?=[ \t\\\n]|$)", "", command[0]),
-        script)
+    def prepare_bootstrap(match):
+        command = re.sub(r"[ \t]+--arch=(?:\$\{ARCH\}|\$ARCH|armv7)(?=[ \t\\\n]|$)", "", match[0])
+        # The iOS build skips automatic GPL package selection. Request just
+        # liba52 explicitly so VLC's a52 plugin can find its headers.
+        if "--enable-a52" not in command:
+            command = command.replace("../bootstrap", "../bootstrap --enable-a52", 1)
+        return command
+
+    script = re.sub(r"(?m)^[ \t]*\.\./bootstrap\b(?:[^\n]*\\\n)*[^\n]*",
+                    prepare_bootstrap, script)
     # Pass the deployment target to Clang itself so it selects the iOS
     # runtime and linker for configure's executable tests.
     if IOS_LINK_FLAGS not in script:
@@ -66,12 +72,16 @@ def adapt_ios_script(script):
 def enable_decoders(script):
     for codec in ("a52", "avcodec", "ffmpeg"):
         script = script.replace("--disable-" + codec, "--enable-" + codec)
-    # A configure invocation may omit these options entirely.
-    missing = [flag for flag in ("--enable-a52", "--enable-avcodec") if flag not in script]
-    if missing:
-        script = re.sub(r'(?m)^([ \t]*(?:"?[^ \t\n"]*/)?configure"?)([ \t]+\\[ \t]*$)',
-                        lambda m: m[1] + " " + " ".join(missing) + m[2], script)
-    return script
+    # Check the VLC configure command separately from the contrib bootstrap.
+    def configure(match):
+        command = match[0]
+        missing = [flag for flag in ("--enable-a52", "--enable-avcodec") if flag not in command]
+        if missing:
+            command = match[1] + " " + " ".join(missing) + command[len(match[1]):]
+        return command
+
+    return re.sub(r'(?m)^([ \t]*(?:"?[^ \t\n"]*/)?configure"?)(?=[ \t])(?:[^\n]*\\\n)*[^\n]*',
+                  configure, script)
 
 
 def use_contrib_mirror(vlc):
